@@ -1,0 +1,29 @@
+# Sicurezza
+
+Password Argon2id: sale 16 byte, output 32 byte, memoria 19 MiB, 2 iterazioni, parallelismo 1.
+Configurazione e benchmark dei parametri saranno aggiunti nell'hardening successivo.
+Password ammesse: 12–128 code point Unicode. Nessun vincolo arbitrario di composizione.
+
+RSA privata persistente >=3072 bit, RS256 esclusivo. Controlli di algoritmo, kid allowlist,
+typ, token_use, issuer, audience, tempi e UUID. JWK URL/jku/x5u incorporati sono rifiutati.
+Le chiavi precedenti sono file JWK pubblici con kid originale, configurati a startup.
+Access token registrati nel ledger: una firma valida da sola non consente l'accesso.
+
+Refresh random 256 bit, solo SHA-256 in DB. Rotazione atomica; replay revoca tutti i token
+della sessione. Il heartbeat non estende né scadenza assoluta né idle refresh.
+Cookie HttpOnly per refresh, SameSite=Lax, path /api/v1/auth, senza Domain.
+CSRF firmato HMAC con nonce e scadenza: anonimo per login, associato al sid per refresh/logout.
+Richiesti header X-CSRF-Token, cookie XSRF-TOKEN e Origin/Referer nella allowlist;
+Fetch Metadata cross-site rifiutato. CORS con origin esplicite e service key non ammessa dal browser.
+
+In produzione usare `prod`, HTTPS issuer/origin e COOKIE_SECURE=true. Cookie insicuri sono
+accettati solo con profilo dev/test; prod e dev/test insieme impediscono lo startup.
+Il segreto servizio è Base64 di almeno 32 byte, confronto a tempo costante; una chiave
+precedente può coesistere tramite LEXO_PREVIOUS_SERVICE_KEY_FILE. La rotazione della chiave
+servizio invalida i CSRF correnti e cambia gli pseudonimi dei tentativi di login: programmare
+la finestra di manutenzione. Una chiave HMAC dedicata indipendente è lavoro residuo.
+
+L'applicazione nega route non classificate. La produzione richiede inoltre ACL di rete e
+un proxy che non pubblichi endpoint interni o Prometheus. Errori non riportano credenziali,
+stack trace o payload. Log strutturati senza request body. Mai token nei parametri URL.
+Il deploy v1 resta bloccato dai requisiti residui elencati nello stato implementazione.

@@ -1,0 +1,46 @@
+server:
+  port: ${SERVER_PORT:8081}
+  max-http-request-header-size: 16KB
+spring:
+  application:
+    name: lexo-auth
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  flyway:
+    enabled: true
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+lexo:
+  issuer: ${JWT_ISSUER}
+  audience: ${JWT_AUDIENCE:lexo-server}
+  private-key-file: ${JWT_PRIVATE_KEY_FILE}
+  active-kid: ${JWT_ACTIVE_KID}
+  previous-public-key-files: ${JWT_PREVIOUS_PUBLIC_KEY_FILES:}
+  service-key-file: ${LEXO_SERVICE_KEY_FILE}
+  previous-service-key-file: ${LEXO_PREVIOUS_SERVICE_KEY_FILE:}
+  allowed-origins: ${CORS_ALLOWED_ORIGINS}
+  cookie-secure: ${COOKIE_SECURE:true}
+  access-ttl-seconds: ${JWT_ACCESS_TTL_SECONDS:900}
+  refresh-absolute-ttl-seconds: ${REFRESH_ABSOLUTE_TTL_SECONDS:604800}
+  refresh-idle-ttl-seconds: ${REFRESH_IDLE_TTL_SECONDS:43200}
+  presence-online-window-seconds: ${PRESENCE_ONLINE_WINDOW_SECONDS:90}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+logging:
+  structured:
+    format:
+      console: logstash

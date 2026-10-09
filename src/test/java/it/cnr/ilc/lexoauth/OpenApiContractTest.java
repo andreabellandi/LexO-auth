@@ -1,0 +1,41 @@
+package it.cnr.ilc.lexoauth;
+
+import it.cnr.ilc.lexoauth.auth.AuthController;
+import it.cnr.ilc.lexoauth.user.UserController;
+import it.cnr.ilc.lexoauth.resource.ResourceController;
+import it.cnr.ilc.lexoauth.presence.PresenceController;
+import it.cnr.ilc.lexoauth.internal.InternalController;
+import it.cnr.ilc.lexoauth.session.JwksController;
+import java.nio.file.*;
+import java.lang.reflect.Method;
+import java.util.*;
+import org.junit.jupiter.api.Test;
+import org.springframework.web.bind.annotation.*;
+import tools.jackson.databind.ObjectMapper;
+import static org.assertj.core.api.Assertions.*;
+
+class OpenApiContractTest {
+    @Test void allImplementedEndpointsAreDocumentedAndNoPendingEndpointAdvertised() throws Exception {
+        var spec=new ObjectMapper().readTree(Files.readString(Path.of("docs/openapi.json")));
+        assertThat(spec.get("openapi").asText()).isEqualTo("3.1.0"); Set<String> implemented=new HashSet<>();
+        for(Class<?> type:List.of(AuthController.class,UserController.class,ResourceController.class,
+                PresenceController.class,InternalController.class,JwksController.class)) {
+            RequestMapping base=type.getAnnotation(RequestMapping.class); String prefix=base==null?"":base.value()[0];
+            for(Method method:type.getDeclaredMethods()) {
+                String verb=null,path=null;
+                if(method.isAnnotationPresent(GetMapping.class)){verb="get"; var v=method.getAnnotation(GetMapping.class).value();path=v.length==0?"":v[0];}
+                if(method.isAnnotationPresent(PostMapping.class)){verb="post";var v=method.getAnnotation(PostMapping.class).value();path=v.length==0?"":v[0];}
+                if(method.isAnnotationPresent(PatchMapping.class)){verb="patch";var v=method.getAnnotation(PatchMapping.class).value();path=v.length==0?"":v[0];}
+                if(method.isAnnotationPresent(DeleteMapping.class)){verb="delete";var v=method.getAnnotation(DeleteMapping.class).value();path=v.length==0?"":v[0];}
+                if(verb!=null) {
+                    assertThat(spec.get("paths").has(prefix+path)).as(prefix+path).isTrue();
+                    assertThat(spec.get("paths").get(prefix+path).has(verb)).isTrue();
+                    implemented.add(verb+" "+prefix+path);
+                }
+            }
+        }
+        Set<String> documented=new HashSet<>();
+        spec.get("paths").properties().forEach(path->path.getValue().properties().forEach(verb->documented.add(verb.getKey()+" "+path.getKey())));
+        assertThat(documented).isEqualTo(implemented);
+    }
+}
