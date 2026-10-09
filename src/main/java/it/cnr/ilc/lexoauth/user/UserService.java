@@ -93,7 +93,7 @@ public class UserService {
                     name,display,email,role.name(),state,authz?1:0,id);
         } catch(DuplicateKeyException ex) { throw new ApiException(409,"USERNAME_ALREADY_EXISTS"); }
         if("DISABLED".equals(state)) revocations.all(id,"account_disabled");
-        audit.record(actor,principal.claims().sid(),"USER_UPDATED",id,requestId,Map.of("previousRole",u.role().name(),"role",role.name(),"previousState",u.state(),"state",state));
+        audit.record(actor,principal.claims().sid(),"USER_UPDATED",id,requestId,Map.of("previousRole",u.role().name(),"role",role.name(),"previousState",u.state(),"state",state,"fields",patch.keySet().stream().sorted().toList()));
         if(role!=u.role()) audit.record(actor,principal.claims().sid(),"ROLE_CHANGED",id,requestId,Map.of("before",u.role().name(),"after",role.name()));
         if("DISABLED".equals(state) && !state.equals(u.state())) audit.record(actor,principal.claims().sid(),"USER_DISABLED",id,requestId,Map.of());
         return view(id);

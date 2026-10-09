@@ -26,4 +26,21 @@ la finestra di manutenzione. Una chiave HMAC dedicata indipendente è lavoro res
 L'applicazione nega route non classificate. La produzione richiede inoltre ACL di rete e
 un proxy che non pubblichi endpoint interni o Prometheus. Errori non riportano credenziali,
 stack trace o payload. Log strutturati senza request body. Mai token nei parametri URL.
+Audit: chiave servizio obbligatoria, browser esclusi, massimo100 eventi/1MiB. Il source è
+LEXO_SERVER; gli ID degli attori devono esistere, anche se ora disabilitati/cancellati.
+Non si richiede che la sessione sia ancora valida per ricevere un evento consegnato in ritardo.
+La veridicità dell'attore e delle root al commit RDF resta responsabilità del chiamante fidato.
+Campi password/hash/secret/token/credential e stringhe riconoscibili come JWT, Bearer,
+chiavi private o credenziali opache sono oscurati ricorsivamente. La redazione è conservativa
+e può oscurare anche lunghe stringhe identificative. Credenziali arbitrarie nascoste in campi
+di testo senza indicatori non sono riconoscibili automaticamente: il produttore deve sempre
+escluderle dal payload, come richiesto dalla specifica.
+Contenuti oltre64KiB vengono ridotti a summary/predicati e flag contentTruncated; il metadato
+resta persistito. Il confronto canonico usa il payload originale normalizzato e non pubblica
+il fingerprint nello storico. JSON con chiavi duplicate è respinto; profondità massima64,
+numeri decimali preservati senza arrotondamento binario.
+
+Uno storico personale mantiene i metadati dopo la perdita di READ; changes/details sono
+omessi se manca anche uno solo degli URI owner attivi. Gli admin vedono i dettagli già
+sanificati. Le API non consentono update/delete degli audit, neppure agli admin.
 Il deploy v1 resta bloccato dai requisiti residui elencati nello stato implementazione.

@@ -4,6 +4,7 @@ import jakarta.servlet.*;
 import jakarta.servlet.http.*;
 import java.io.IOException;
 import java.util.UUID;
+import java.util.Set;
 import org.slf4j.MDC;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -22,8 +23,12 @@ public class RequestIds extends OncePerRequestFilter {
         if(id==null || !id.matches("[A-Za-z0-9._-]{1,128}")) id=UUID.randomUUID().toString();
         request.setAttribute("requestId",id); response.setHeader("X-Request-ID",id);
         response.setHeader("Cache-Control","no-store"); MDC.put("requestId",id);
-        int max = request.getRequestURI().endsWith("/authorization/check") ? 16384 : 32768;
-        // The first increment has no ingestion/batch endpoint above the public body limit.
+        String path=request.getRequestURI();
+        int max;
+        if(path.equals("/api/v1/internal/audit-events")) max=1024*1024;
+        else if(Set.of("/api/v1/internal/resources/upsert","/api/v1/internal/resources/deactivate",
+                "/api/v1/internal/resources/sync/batch","/api/v1/internal/authorization/filter").contains(path)) max=4*1024*1024;
+        else max=path.equals("/api/v1/internal/authorization/check") ? 16384 : 32768;
         if(request.getContentLengthLong()>max) {
             Problems.write(request,response,413,"REQUEST_TOO_LARGE",new tools.jackson.databind.ObjectMapper());
             MDC.remove("requestId"); return;

@@ -7,13 +7,18 @@ import org.springframework.stereotype.Component;
 @Component
 public class Revocations {
     private final JdbcTemplate db;
-    public Revocations(JdbcTemplate db) { this.db=db; }
+    private final it.cnr.ilc.lexoauth.audit.LocalAudit audit;
+    public Revocations(JdbcTemplate db,it.cnr.ilc.lexoauth.audit.LocalAudit audit) { this.db=db;this.audit=audit; }
     /** Caller holds the user row lock before the session lock, in a transaction. */
     public void session(UUID sid,String reason) {
-        db.queryForList("SELECT id FROM sessions WHERE id=? FOR UPDATE",sid);
-        db.update("UPDATE sessions SET revoked_at=coalesce(revoked_at,now()),revoked_reason=coalesce(revoked_reason,?) WHERE id=?",reason,sid);
+        var rows=db.queryForList("SELECT user_id FROM sessions WHERE id=? FOR UPDATE",UUID.class,sid);
+        int changed=db.update("UPDATE sessions SET revoked_at=now(),revoked_reason=? WHERE id=? AND revoked_at IS NULL",reason,sid);
         db.update("UPDATE refresh_tokens SET revoked_at=coalesce(revoked_at,now()) WHERE session_id=?",sid);
         db.update("UPDATE access_tokens SET revoked_at=coalesce(revoked_at,now()) WHERE session_id=? AND expires_at>now()",sid);
+        if(changed>0) {
+            String requestId=org.slf4j.MDC.get("requestId");
+            audit.securityOutcome(rows.getFirst(),"SESSION_REVOKED",null,null,requestId==null?"session-revocation":requestId,"SESSION_REVOKED","SUCCESS");
+        }
     }
     public void all(UUID user,String reason) {
         for(UUID sid:db.queryForList("SELECT id FROM sessions WHERE user_id=? ORDER BY id",UUID.class,user)) session(sid,reason);

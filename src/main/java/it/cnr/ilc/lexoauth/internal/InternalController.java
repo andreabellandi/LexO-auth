@@ -6,6 +6,10 @@ import it.cnr.ilc.lexoauth.resource.CatalogService;
 import it.cnr.ilc.lexoauth.session.LiveIdentity;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.*;
+import java.time.Instant;
+import it.cnr.ilc.lexoauth.resource.CatalogSyncService;
+import it.cnr.ilc.lexoauth.audit.AuditIngestion;
+import it.cnr.ilc.lexoauth.session.SessionAdministration;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -14,11 +18,18 @@ public class InternalController {
     public record Roots(List<CatalogService.Root> resources) {}
     public record Uris(List<String> uris) {}
     public record Filter(List<String> resourceUris) {}
+    public record Sync(UUID syncId) {}
+    public record SyncBatch(UUID syncId,List<CatalogService.Root> resources) {}
     private final CatalogService catalog;
     private final AuthorizationService authorization;
     private final LiveIdentity identity;
-    public InternalController(CatalogService catalog,AuthorizationService authorization,LiveIdentity identity) {
+    private final CatalogSyncService sync;
+    private final AuditIngestion ingestion;
+    private final SessionAdministration sessions;
+    public InternalController(CatalogService catalog,AuthorizationService authorization,LiveIdentity identity,
+                              CatalogSyncService sync,AuditIngestion ingestion,SessionAdministration sessions) {
         this.catalog=catalog; this.authorization=authorization; this.identity=identity;
+        this.sync=sync;this.ingestion=ingestion;this.sessions=sessions;
     }
     @PostMapping("/resources/upsert") public Map<String,Integer> upsert(@RequestBody Roots body,HttpServletRequest req) {
         return catalog.upsert(body.resources(),RequestIds.get(req));
@@ -36,4 +47,11 @@ public class InternalController {
         return Map.of("active",true,"userId",p.user().id(),"username",p.user().username(),"role",p.user().role(),
                 "sessionId",p.claims().sid(),"jti",p.claims().jti(),"authzVersion",p.user().authzVersion(),"expiresAt",p.claims().expiresAt());
     }
+    @GetMapping("/tokens/revoked") public SessionAdministration.RevokedPage revoked(@RequestParam(required=false) Instant since,
+            @RequestParam(required=false) String cursor,@RequestParam(defaultValue="100") int limit) { return sessions.revoked(since,cursor,limit); }
+    @PostMapping("/resources/sync/start") @ResponseStatus(org.springframework.http.HttpStatus.CREATED)
+    public CatalogSyncService.SyncResult start(@RequestBody Sync body) { return sync.start(body.syncId()); }
+    @PostMapping("/resources/sync/batch") public CatalogSyncService.SyncResult batch(@RequestBody SyncBatch body) { return sync.batch(body.syncId(),body.resources()); }
+    @PostMapping("/resources/sync/complete") public CatalogSyncService.SyncResult complete(@RequestBody Sync body,HttpServletRequest req) { return sync.complete(body.syncId(),RequestIds.get(req)); }
+    @PostMapping("/audit-events") public AuditIngestion.Receipt ingest(@RequestBody AuditIngestion.Batch body,HttpServletRequest req) { return ingestion.ingest(body,RequestIds.get(req)); }
 }

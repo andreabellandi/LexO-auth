@@ -13,20 +13,35 @@ import tools.jackson.databind.ObjectMapper;
 public class LocalAudit {
     private final JdbcTemplate db;
     private final ObjectMapper json;
-    public LocalAudit(JdbcTemplate db,ObjectMapper json) { this.db=db; this.json=json; }
+    private final CanonicalJson canonical;
+    private final AuditSanitizer sanitizer;
+    public LocalAudit(JdbcTemplate db,ObjectMapper json,CanonicalJson canonical,AuditSanitizer sanitizer) {
+        this.db=db; this.json=json;this.canonical=canonical;this.sanitizer=sanitizer;
+    }
     public void record(User actor,UUID sid,String type,UUID target,String requestId,Map<String,?> details) {
         UUID event=UUID.randomUUID(); Instant now=Instant.now();
         var safeDetails=new TreeMap<String,Object>(details); if(target!=null) safeDetails.put("targetUserId",target.toString());
-        String payload=json.writeValueAsString(safeDetails);
+        var content=sanitizer.sanitize(null,json.readTree(json.writeValueAsBytes(safeDetails)));
+        String resource=details.get("resourceUri") instanceof String uri?uri:null;
+        List<String> owners=resource==null?List.of():List.of(resource);
+        String payload=json.writeValueAsString(content.details());
+        var envelope=new TreeMap<String,Object>();envelope.put("eventId",event.toString());envelope.put("occurredAt",now.toString());
+        envelope.put("actorUserId",actor==null?null:actor.id().toString());envelope.put("actorUsername",actor==null?null:actor.username());
+        envelope.put("sessionId",sid==null?null:sid.toString());envelope.put("eventType",type);envelope.put("result","COMMITTED");
+        envelope.put("source","LEXO_AUTH");envelope.put("requestId",requestId);envelope.put("details",content.details());
+        envelope.put("resourceUri",resource);envelope.put("ownerUris",owners);
         String hash;
-        try { hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8))); }
+        try { hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(canonical.write(envelope).getBytes(java.nio.charset.StandardCharsets.UTF_8))); }
         catch(java.security.NoSuchAlgorithmException ex) { throw new IllegalStateException(ex); }
-        db.update("INSERT INTO audit_events(event_id,payload_hash,occurred_at,actor_user_id,actor_username,session_id,event_type,result,source,request_id,details) "
-                        + "VALUES (?,?,?,?,?,?,?,'COMMITTED','LEXO_AUTH',?,?::jsonb)",event,hash,java.sql.Timestamp.from(now),
-                actor==null?null:actor.id(),actor==null?null:actor.username(),sid,type,requestId,payload);
+        db.update("INSERT INTO audit_events(event_id,payload_hash,occurred_at,actor_user_id,actor_username,session_id,event_type,result,source,resource_uri,owner_uris,request_id,details) "
+                        + "VALUES (?,?,?,?,?,?,?,'COMMITTED','LEXO_AUTH',?,?::jsonb,?,?::jsonb)",event,hash,java.sql.Timestamp.from(now),
+                actor==null?null:actor.id(),actor==null?null:actor.username(),sid,type,resource,json.writeValueAsString(owners),requestId,payload);
     }
     public void security(UUID actor,String type,String principal,String ip,String requestId,String reason) {
-        db.update("INSERT INTO security_events(id,type,actor_user_id,principal_key,ip_key,request_id,result,reason_code) VALUES(?,?,?,?,?,?,'DENIED',?)",
-                UUID.randomUUID(),type,actor,principal,ip,requestId,reason);
+        securityOutcome(actor,type,principal,ip,requestId,reason,"DENIED");
+    }
+    public void securityOutcome(UUID actor,String type,String principal,String ip,String requestId,String reason,String result) {
+        db.update("INSERT INTO security_events(id,type,actor_user_id,principal_key,ip_key,request_id,result,reason_code) VALUES(?,?,?,?,?,?,?,?)",
+                UUID.randomUUID(),type,actor,principal,ip,requestId,result,reason);
     }
 }

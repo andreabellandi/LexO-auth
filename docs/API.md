@@ -1,4 +1,4 @@
-# API del primo incremento
+# API dell'incremento 0.2.0
 
 Base `/api/v1`, Bearer per endpoint protetti, no-store, errori problem+json con code/requestId.
 OpenAPI 3.1 statica in `openapi.json` comprende solo gli endpoint effettivamente presenti.
@@ -31,6 +31,38 @@ POST /users/{id}/password-reset: temporaryPassword, revoca tutte le sessioni.
 GET /users/{id}/resources consentito al proprietario o admin. /auth/me restituisce profilo live.
 Heartbeat ogni30s, scrittura al massimo ogni15s per sessione; online globale entro90s.
 
-Il limite body corrente è 32 KiB, authorization/check 16 KiB. Per catalogo/filtro dividere
-in batch piccoli: max1000 elementi non garantisce che ogni batch di IRI lunghe entri in32KiB.
-Gli incrementi successivi introdurranno limiti batch dedicati senza modificare le API pubbliche.
+Limiti body: pubblico32KiB, authorization/check16KiB, audit ingest1MiB, catalogo/sync-batch
+e authorization/filter4MiB. Valgono anche per trasferimenti senza Content-Length.
+
+Servizi aggiunti:
+
+| Metodo | Percorso | Uso |
+|---|---|---|
+| GET | /users/{id}/sessions | Admin, lista paginata dei metadati sessione |
+| POST | /users/{id}/sessions/revoke | Admin, sessionId oppure all=true e reason |
+| GET | /users/{id}/history | Proprio storico o admin |
+| GET | /me/history | Shortcut dello storico personale |
+| GET | /audit/events | Admin, storico globale |
+| GET | /internal/tokens/revoked | Service key, lista jti revocati |
+| POST | /internal/resources/sync/start | Service key, apre staging persistente |
+| POST | /internal/resources/sync/batch | Service key, batch<=1000 root |
+| POST | /internal/resources/sync/complete | Service key, finalizza snapshot completo |
+| POST | /internal/audit-events | Service key, batch audit<=100 eventi |
+
+History: filtri from/to/eventType/resourceUri; userId aggiuntivo per /audit/events.
+limit default50/max100 e cursor restituito in nextCursor. Un utente ordinario non può
+interrogare storico altrui. Dopo una revoca READ restano i metadati ma changes/details
+sono omessi. Eventi amministrativi senza owner RDF mostrano ai normali solo metadati.
+Lista revoked: since RFC3339, limit default100/max1000 e cursor; omette JWT scaduti.
+
+Sync: body start/complete {"syncId":"UUID"}, batch {"syncId":"UUID","resources":[...]}.
+Complete è idempotente; un run ABORTED non può essere riaperto. Timeout default3600s.
+La finalizzazione conserva le mutazioni incrementali avvenute dopo start.
+
+Ingest: body {"events":[...]}, risposta accepted/duplicates/rejected/requestId. Il batch
+è tutto-o-niente. UUID/timestamp/IRI obbligatori; source esclusivamente LEXO_SERVER,
+eventType CREATE/UPDATE/DELETE/LOCK/UNLOCK/STATUS_CHANGE. LOCK e UNLOCK devono descrivere
+rispettivamente completed→revised e revised→completed; STATUS_CHANGE solo working↔completed.
+changes è obbligatorio e deve identificare almeno un predicato oppure un campo before/after.
+L'attore può ora essere cancellato
+logicamente e la sessione scaduta: la consegna ritardata resta valida.

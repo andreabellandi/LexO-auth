@@ -39,8 +39,12 @@ public class SecurityConfiguration {
                         .requestMatchers("/.well-known/jwks.json","/actuator/health/liveness","/actuator/health/readiness").permitAll()
                         .requestMatchers("/api/v1/auth/csrf","/api/v1/auth/login","/api/v1/auth/refresh","/api/v1/auth/logout").permitAll()
                         .requestMatchers("/api/v1/internal/tokens/introspect","/api/v1/internal/authorization/check","/api/v1/internal/authorization/filter",
-                                "/api/v1/internal/resources/upsert","/api/v1/internal/resources/deactivate","/actuator/prometheus").hasAuthority("SERVICE")
-                        .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/users/*/resources").authenticated()
+                                "/api/v1/internal/resources/upsert","/api/v1/internal/resources/deactivate","/api/v1/internal/tokens/revoked",
+                                "/api/v1/internal/resources/sync/start","/api/v1/internal/resources/sync/batch","/api/v1/internal/resources/sync/complete",
+                                "/api/v1/internal/audit-events","/actuator/prometheus").hasAuthority("SERVICE")
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/users/*/resources","/api/v1/users/*/history","/api/v1/me/history").authenticated()
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/users/*/sessions","/api/v1/audit/events").hasRole("ADMINISTRATOR")
+                        .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/users/*/sessions/revoke").hasRole("ADMINISTRATOR")
                         .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/users","/api/v1/users/*").hasRole("ADMINISTRATOR")
                         .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/users","/api/v1/users/*/password-reset","/api/v1/users/*/resources","/api/v1/users/*/resources/removals").hasRole("ADMINISTRATOR")
                         .requestMatchers(org.springframework.http.HttpMethod.PATCH,"/api/v1/users/*").hasRole("ADMINISTRATOR")

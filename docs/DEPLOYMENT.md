@@ -13,9 +13,12 @@ Il Compose fornito è una base di sviluppo, non un deploy produzione verificato.
 
 Variabili: DB_URL, DB_USERNAME, DB_PASSWORD (oppure DB_PASSWORD_FILE nell'immagine),
 JWT_PRIVATE_KEY_FILE, JWT_ACTIVE_KID, JWT_ISSUER, JWT_AUDIENCE, LEXO_SERVICE_KEY_FILE,
-CORS_ALLOWED_ORIGINS, COOKIE_SECURE; scadenze documentate in .env.example.
+CORS_ALLOWED_ORIGINS, COOKIE_SECURE, RESOURCE_SYNC_TIMEOUT_SECONDS (default3600);
+scadenze documentate in .env.example.
 Readiness controlla DB; materiale chiavi mancante/errato impedisce già lo startup.
 Liveness e readiness non espongono dettagli. Prometheus richiede chiave servizio.
+Counter audit_events_ingested_total e audit_events_duplicate_total disponibili; gli altri
+counter applicativi richiesti dalla v1 sono ancora lavoro residuo.
 
 Non è fornito un Compose integrato con LexO-server/GraphDB: l'utente ha escluso le
 modifiche e l'integrazione del server da questo intervento. Il backend auth non richiede

@@ -62,6 +62,7 @@ public class AuthService {
             if(!"ACTIVE".equals(user.state()) || !passwords.matches(password,user.passwordHash())) return failure(401,"INVALID_CREDENTIALS");
             db.update("DELETE FROM login_attempts WHERE principal_key=? AND ip_key=?",pk,ik);
             db.update("UPDATE users SET last_login_at=now() WHERE id=?",user.id());
+            audit.securityOutcome(user.id(),"LOGIN_SUCCESS",pk,ik,requestId,"ALLOWED","SUCCESS");
             UUID sid=UUID.randomUUID();
             if(user.mustChangePassword()) {
                 var issued=tokens.issue(user.id(),sid,true);
