@@ -14,6 +14,23 @@ spring:
     deserialization:
       fail-on-unknown-properties: true
 lexo:
+  security:
+    state-key-file: ${LEXO_STATE_KEY_FILE}
+    argon-memory-kib: ${ARGON_MEMORY_KIB:19456}
+    argon-iterations: ${ARGON_ITERATIONS:2}
+    argon-parallelism: ${ARGON_PARALLELISM:1}
+    login-limit: ${LOGIN_LIMIT:5}
+    login-principal-limit: ${LOGIN_PRINCIPAL_LIMIT:20}
+    login-ip-limit: ${LOGIN_IP_LIMIT:100}
+    login-window-seconds: ${LOGIN_WINDOW_SECONDS:900}
+    login-block-seconds: ${LOGIN_BLOCK_SECONDS:900}
+    login-backoff-seconds: ${LOGIN_BACKOFF_SECONDS:1}
+    refresh-limit: ${REFRESH_LIMIT:30}
+    refresh-window-seconds: ${REFRESH_WINDOW_SECONDS:60}
+    password-limit: ${PASSWORD_LIMIT:5}
+    password-window-seconds: ${PASSWORD_WINDOW_SECONDS:900}
+    admin-limit: ${ADMIN_LIMIT:120}
+    admin-window-seconds: ${ADMIN_WINDOW_SECONDS:60}
   operations:
     sync-timeout-seconds: ${RESOURCE_SYNC_TIMEOUT_SECONDS:3600}
   issuer: ${JWT_ISSUER}

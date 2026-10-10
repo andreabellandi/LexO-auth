@@ -20,9 +20,10 @@ public class Problems {
     }
     @ExceptionHandler(ApiException.class)
     ResponseEntity<Map<String,Object>> api(ApiException ex, HttpServletRequest request) {
+        request.setAttribute("problemCode",ex.code());
         var builder = ResponseEntity.status(ex.status()).contentType(MediaType.APPLICATION_PROBLEM_JSON);
         if (ex.status() == 401) builder.header("WWW-Authenticate", "Bearer");
-        if (ex.status() == 429) builder.header("Retry-After", "900");
+        if (ex.status() == 429) builder.header("Retry-After", Long.toString(ex instanceof RateLimitException rate?rate.retryAfterSeconds():900));
         return builder.body(body(ex.status(),ex.code(), RequestIds.get(request)));
     }
     @ExceptionHandler({MethodArgumentNotValidException.class,HttpMessageNotReadableException.class,
@@ -38,7 +39,9 @@ public class Problems {
     public static void write(HttpServletRequest request, HttpServletResponse response,
                              int status, String code, ObjectMapper mapper) throws java.io.IOException {
         response.setStatus(status); response.setContentType("application/problem+json");
+        request.setAttribute("problemCode",code);
         if(status==401) response.setHeader("WWW-Authenticate","Bearer");
+        if(status==429 && !response.containsHeader("Retry-After")) response.setHeader("Retry-After","900");
         mapper.writeValue(response.getOutputStream(),body(status,code,RequestIds.get(request)));
     }
 }

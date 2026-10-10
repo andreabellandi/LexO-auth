@@ -44,3 +44,21 @@ Uno storico personale mantiene i metadati dopo la perdita di READ; changes/detai
 omessi se manca anche uno solo degli URI owner attivi. Gli admin vedono i dettagli già
 sanificati. Le API non consentono update/delete degli audit, neppure agli admin.
 Il deploy v1 resta bloccato dai requisiti residui elencati nello stato implementazione.
+
+## Incremento0.3.0
+
+Argon2id configurabile con minimo19MiB/2/1 validato all'avvio. Chiave HMAC di stato
+indipendente e persistente: non deriva più dalla service key. Throttling PostgreSQL
+per username/pair/IP sul login e per soggetto/IP su refresh/password/admin; backoff
+progressivo e Retry-After calcolato dal tempo DB. Nessun X-Forwarded-For fidato.
+Rate limiter per password/admin dopo verifica del Bearer; refresh dopo CSRF; replay
+riconosciuto prima del limite per garantire la revoca committata.
+
+I rifiuti HTTP che attraversano la security chain sono auditati con codici fissi,
+attore verificato e IP HMAC; login fallito resta nel proprio audit dedicato. In caso
+di DB indisponibile la richiesta rimane negata e il log indica indisponibilità audit.
+Il filtro esterno dei limiti body anticipati non persiste ancora un security event.
+Log HTTP JSON con requestId, route template, status e durata; nessun path/query/body/
+header raw. Le patch profilo hanno before/after, inclusi null, sanitizzati e leggibili
+solo con le policy dello storico già esistenti. Le metriche hanno nomi fissi senza
+username, URI o IP come label e contano le mutazioni solo dopo commit.

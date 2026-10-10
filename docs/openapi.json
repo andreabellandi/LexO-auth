@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "LexO-auth",
-    "version": "0.2.0",
-    "description": "LexO-auth identity, URI authorization, sessions, resource synchronization and audit APIs. LexO-server integration remains separate."
+    "version": "0.3.0",
+    "description": "LexO-auth identity, URI authorization, sessions, resource synchronization and audit APIs. LexO-server integration remains separate. Throttling persistente: HTTP429 RATE_LIMITED e Retry-After su login, refresh, cambio password e amministrazione."
   },
   "paths": {
     "/api/v1/auth/csrf": {
@@ -98,6 +98,25 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Limite persistente raggiunto; ritentare dopo Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondi prima del prossimo tentativo.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       }
@@ -143,6 +162,25 @@
           },
           "default": {
             "description": "Problem details",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Limite persistente raggiunto; ritentare dopo Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondi prima del prossimo tentativo.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -242,6 +280,25 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Limite persistente raggiunto; ritentare dopo Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondi prima del prossimo tentativo.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       }
@@ -318,6 +375,25 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Limite persistente raggiunto; ritentare dopo Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondi prima del prossimo tentativo.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       },
@@ -368,6 +444,25 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Limite persistente raggiunto; ritentare dopo Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondi prima del prossimo tentativo.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       }
@@ -405,6 +500,25 @@
           },
           "default": {
             "description": "Problem details",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Limite persistente raggiunto; ritentare dopo Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondi prima del prossimo tentativo.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -473,6 +587,25 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Limite persistente raggiunto; ritentare dopo Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondi prima del prossimo tentativo.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       },
@@ -501,6 +634,25 @@
           },
           "default": {
             "description": "Problem details",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Limite persistente raggiunto; ritentare dopo Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondi prima del prossimo tentativo.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -555,6 +707,25 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Limite persistente raggiunto; ritentare dopo Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondi prima del prossimo tentativo.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       }
@@ -590,6 +761,25 @@
           },
           "default": {
             "description": "Problem details",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Limite persistente raggiunto; ritentare dopo Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondi prima del prossimo tentativo.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -647,6 +837,25 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Limite persistente raggiunto; ritentare dopo Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondi prima del prossimo tentativo.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       }
@@ -692,6 +901,25 @@
           },
           "default": {
             "description": "Problem details",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Limite persistente raggiunto; ritentare dopo Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondi prima del prossimo tentativo.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1098,6 +1326,25 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Limite persistente raggiunto; ritentare dopo Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondi prima del prossimo tentativo.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -1156,6 +1403,25 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Limite persistente raggiunto; ritentare dopo Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondi prima del prossimo tentativo.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -1203,6 +1469,25 @@
           },
           "default": {
             "description": "Problem details",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Limite persistente raggiunto; ritentare dopo Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondi prima del prossimo tentativo.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1390,6 +1675,25 @@
           },
           "default": {
             "description": "Problem details",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Limite persistente raggiunto; ritentare dopo Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondi prima del prossimo tentativo.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {

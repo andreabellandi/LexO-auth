@@ -1,8 +1,8 @@
 # LexO-auth
 
-Backend indipendente Java 21 / Spring Boot 4.1.1, PostgreSQL 17 e Flyway.
+Backend indipendente Java 21 / Spring Boot 4.1.1, PostgreSQL 18 e Flyway.
 Implementazione avviata dalla specifica tecnica v1.1 del 9 ottobre 2026.
-Incremento 0.2.0: non modifica LexO-server e non costituisce la release v1 completa.
+Incremento 0.3.0: non modifica LexO-server e non costituisce la release v1 completa.
 
 Disponibili: bootstrap CLI senza account predefiniti, Argon2id, primo cambio password,
 JWT RS256/RSA 3072/JWKS, ledger dei token, refresh rotanti con rilevamento replay,
@@ -11,6 +11,9 @@ catalogo e grant URI esatti, introspezione e autorizzazione live in batch, prese
 Audit amministrativi scritti nella transazione delle modifiche. Disponibili anche revoca
 amministrativa delle sessioni, lista JWT revocati, sync completa del catalogo con staging,
 ingestione audit RDF idempotente/atomica e storico personale/globale con redazione live.
+Disponibili limiti persistenti per login/refresh/cambio password/amministrazione, backoff,
+parametri Argon2 configurabili, audit HTTP e metriche di identità. La chiave HMAC dello
+stato è indipendente dalla chiave servizio e deve essere persistente.
 Il servizio accetta gli eventi dal futuro connettore: non effettua operazioni RDF.
 
 ## Build e test
@@ -21,7 +24,7 @@ mvn clean verify
 ```
 
 `mvn test` esegue i test unitari senza servizi. `mvn verify` richiede Docker e usa un
-PostgreSQL 17 sacrificabile tramite Testcontainers. Non usa database di sviluppo.
+PostgreSQL 18 sacrificabile tramite Testcontainers. Non usa database di sviluppo.
 Il percorso JDK mostrato è quello verificato su questo Mac; altrove impostare il proprio JDK 21.
 
 ## Avvio di sviluppo

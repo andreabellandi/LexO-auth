@@ -27,3 +27,11 @@ annulla l'intero batch. Lo storico usa keyset (occurred_at,event_id), query para
 e visibilità dei dettagli calcolata su tutte le root nella stessa transazione REPEATABLE READ.
 I cursor firmati sono legati all'utente, all'endpoint e ai filtri. Le metriche ingest
 incrementano solo dopo il commit, non dopo operazioni rollbackate.
+
+V3 aggiunge request_limits: finestre persistenti e lock delle chiavi ordinate.
+Le quote sono transazioni indipendenti dal lavoro amministrativo/password/refresh,
+mentre fallimento/successo login e contatori login committano insieme. Contatori
+login aggregati usano una chiave sentinella separata da quelle HMAC. Il clock DB
+impedisce che clock delle istanze discordanti alterino le finestre.
+Le metriche di mutazione incrementano in afterCommit; gauge sessioni/presenza leggono
+lo stato live con una query ciascuna e restituiscono NaN se il DB non è verificabile.

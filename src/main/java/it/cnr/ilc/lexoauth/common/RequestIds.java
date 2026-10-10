@@ -23,6 +23,7 @@ public class RequestIds extends OncePerRequestFilter {
         if(id==null || !id.matches("[A-Za-z0-9._-]{1,128}")) id=UUID.randomUUID().toString();
         request.setAttribute("requestId",id); response.setHeader("X-Request-ID",id);
         response.setHeader("Cache-Control","no-store"); MDC.put("requestId",id);
+        long started=System.nanoTime();
         String path=request.getRequestURI();
         int max;
         if(path.equals("/api/v1/internal/audit-events")) max=1024*1024;
@@ -31,6 +32,7 @@ public class RequestIds extends OncePerRequestFilter {
         else max=path.equals("/api/v1/internal/authorization/check") ? 16384 : 32768;
         if(request.getContentLengthLong()>max) {
             Problems.write(request,response,413,"REQUEST_TOO_LARGE",new tools.jackson.databind.ObjectMapper());
+            log(request,response,started);
             MDC.remove("requestId"); return;
         }
         var bounded=new HttpServletRequestWrapper(request) {
@@ -49,6 +51,14 @@ public class RequestIds extends OncePerRequestFilter {
                 };
             }
         };
-        try { chain.doFilter(bounded,response); } finally { MDC.remove("requestId"); }
+        try { chain.doFilter(bounded,response); } finally { log(request,response,started);MDC.remove("requestId"); }
+    }
+    private static void log(HttpServletRequest request,HttpServletResponse response,long started) {
+        Object pattern=request.getAttribute(org.springframework.web.servlet.HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
+        String route=pattern==null?"unmatched":pattern.toString();
+        // The route is a server-declared template, never the caller's raw path/query.
+        org.slf4j.LoggerFactory.getLogger(RequestIds.class).atInfo().addKeyValue("route",route)
+                .addKeyValue("httpStatus",response.getStatus()).addKeyValue("durationMs",(System.nanoTime()-started)/1_000_000)
+                .log("HTTP request completed");
     }
 }

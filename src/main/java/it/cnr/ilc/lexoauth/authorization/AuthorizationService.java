@@ -18,7 +18,8 @@ public class AuthorizationService {
     private final NamedParameterJdbcTemplate db;
     private final LiveIdentity identity;
     private final LocalAudit audit;
-    public AuthorizationService(NamedParameterJdbcTemplate db,LiveIdentity identity,LocalAudit audit) { this.db=db; this.identity=identity; this.audit=audit; }
+    private final it.cnr.ilc.lexoauth.security.AuthMetrics metrics;
+    public AuthorizationService(NamedParameterJdbcTemplate db,LiveIdentity identity,LocalAudit audit,it.cnr.ilc.lexoauth.security.AuthMetrics metrics) { this.db=db; this.identity=identity; this.audit=audit;this.metrics=metrics; }
     private List<Map<String,Object>> roots(LiveIdentity.Principal p,List<String> uris) {
         return db.queryForList("SELECT c.uri,c.active,EXISTS(SELECT 1 FROM user_resources g WHERE g.user_id=:user AND g.resource_uri=c.uri) AS assigned "
                 + "FROM resource_catalog c WHERE c.uri IN (:uris)",Map.of("user",p.user().id(),"uris",uris));
@@ -38,7 +39,7 @@ public class AuthorizationService {
             else if(p.user().role()!=Role.ADMINISTRATOR && found.stream().anyMatch(r->!Boolean.TRUE.equals(r.get("assigned")))) reason="MISSING_RESOURCE_PERMISSION";
         }
         boolean allowed="ALLOWED".equals(reason);
-        if(!allowed) audit.security(p.user().id(),"AUTHZ_DENIED",null,null,requestId,reason);
+        if(!allowed) { audit.security(p.user().id(),"AUTHZ_DENIED",null,null,requestId,reason);metrics.committed("auth_authorization_denied"); }
         return new Decision(allowed,reason,p.user().id(),p.user().username(),p.user().role(),p.user().authzVersion(),Instant.now());
     }
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)

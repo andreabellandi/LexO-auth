@@ -27,7 +27,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-/** Real PostgreSQL: isolated Testcontainers 17 by default; TEST_DB_URL only for a disposable test database. */
+/** Real PostgreSQL: isolated Testcontainers 18 by default; TEST_DB_URL only for a disposable test database. */
 @SpringBootTest
 @AutoConfigureMockMvc(print=org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint.NONE)
 @org.springframework.test.context.ActiveProfiles("test")
@@ -39,7 +39,7 @@ class AuthIntegrationIT {
     @DynamicPropertySource static void config(DynamicPropertyRegistry r) throws Exception {
         String external=System.getenv("TEST_DB_URL");
         if(external==null) {
-            container=new PostgreSQLContainer("postgres:17"); container.start();
+            container=new PostgreSQLContainer("postgres:18"); container.start();
             r.add("spring.datasource.url",container::getJdbcUrl); r.add("spring.datasource.username",container::getUsername); r.add("spring.datasource.password",container::getPassword);
         } else {
             r.add("spring.datasource.url",()->external); r.add("spring.datasource.username",()->System.getenv("TEST_DB_USERNAME"));
@@ -47,7 +47,7 @@ class AuthIntegrationIT {
         }
         r.add("lexo.issuer",()->"http://localhost:8081"); r.add("lexo.audience",()->"lexo-server");
         r.add("lexo.private-key-file",()->TestKeys.PRIVATE.toString()); r.add("lexo.active-kid",()->"test-key");
-        r.add("lexo.service-key-file",()->TestKeys.SERVICE.toString()); r.add("lexo.allowed-origins",()->"http://localhost:3000");
+        r.add("lexo.service-key-file",()->TestKeys.SERVICE.toString());r.add("lexo.security.state-key-file",()->TestKeys.STATE.toString()); r.add("lexo.allowed-origins",()->"http://localhost:3000");
         r.add("lexo.cookie-secure",()->false);
     }
     @Autowired BootstrapAdmin bootstrap;
@@ -67,9 +67,13 @@ class AuthIntegrationIT {
     @Autowired it.cnr.ilc.lexoauth.session.SessionAdministration sessionAdmin;
     @Autowired it.cnr.ilc.lexoauth.audit.AuditIngestion ingestion;
     @Autowired it.cnr.ilc.lexoauth.audit.HistoryService history;
+    @Autowired it.cnr.ilc.lexoauth.security.PersistentLimits limits;
+    @Autowired it.cnr.ilc.lexoauth.security.Secrets secrets;
+    @Autowired it.cnr.ilc.lexoauth.config.SecurityProperties securitySettings;
+    @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
     LiveIdentity.Principal admin;
     @BeforeEach void reset() {
-        db.execute("TRUNCATE users,resource_catalog,user_resources,sessions,refresh_tokens,access_tokens,password_change_challenges,login_attempts,resource_sync_runs,resource_sync_items,audit_events,security_events CASCADE");
+        db.execute("TRUNCATE request_limits,users,resource_catalog,user_resources,sessions,refresh_tokens,access_tokens,password_change_challenges,login_attempts,resource_sync_runs,resource_sync_items,audit_events,security_events CASCADE");
         assertThat(bootstrap.create("admin.one",TEMP)).isTrue();
         var setup=auth.login("admin.one",TEMP,"127.0.0.1","test");
         auth.changePassword(identity.authenticate(setup.passwordChangeToken(),true),null,NEXT,"test");
@@ -98,10 +102,13 @@ class AuthIntegrationIT {
         assertThat(db.queryForObject("SELECT count(*) FROM audit_events WHERE event_type='USER_DELETED'",Integer.class)).isEqualTo(1);
     }
     @Test void A08_A09_failedLoginIsGenericAndThrottlePersists() {
-        for(int i=0;i<5;i++) assertThatThrownBy(()->auth.login("unknown.user",TEMP,"192.0.2.1","test")).hasMessage("INVALID_CREDENTIALS");
+        for(int i=0;i<5;i++) {
+            assertThatThrownBy(()->auth.login("unknown.user",TEMP,"192.0.2.1","test")).hasMessage("INVALID_CREDENTIALS");
+            if(i<4) db.update("UPDATE login_attempts SET blocked_until=NULL");
+        }
         assertThatThrownBy(()->auth.login("unknown.user",TEMP,"192.0.2.1","test")).hasMessage("RATE_LIMITED");
         assertThatThrownBy(()->auth.login("admin.one","incorrect password","192.0.2.2","test")).hasMessage("INVALID_CREDENTIALS");
-        assertThat(db.queryForObject("SELECT failed_count FROM login_attempts WHERE failed_count=5",Integer.class)).isEqualTo(5);
+        assertThat(db.queryForObject("SELECT failed_count FROM login_attempts WHERE failed_count=5 AND principal_key<>repeat('0',64) AND ip_key<>repeat('0',64)",Integer.class)).isEqualTo(5);
         assertThat(db.queryForObject("SELECT count(*) FROM security_events WHERE type='LOGIN_FAILURE'",Integer.class)).isEqualTo(6);
     }
     @Test void A10_A11_A12_setupTokenIsLimitedAndOneUse() throws Exception {
@@ -218,6 +225,7 @@ class AuthIntegrationIT {
         values.put("spring.datasource.username",db.getDataSource() instanceof com.zaxxer.hikari.HikariDataSource source?source.getUsername():System.getenv("TEST_DB_USERNAME"));
         values.put("spring.datasource.password",db.getDataSource() instanceof com.zaxxer.hikari.HikariDataSource source?source.getPassword():"");
         values.put("lexo.issuer","http://localhost:8081");values.put("lexo.audience","lexo-server");values.put("lexo.private-key-file",TestKeys.PRIVATE.toString());
+        values.put("lexo.security.state-key-file",TestKeys.STATE.toString());
         values.put("lexo.active-kid","test-key");values.put("lexo.service-key-file",TestKeys.SERVICE.toString());
         values.put("lexo.allowed-origins","http://localhost:3000");values.put("lexo.cookie-secure",false);
         // Command-line property source overrides env placeholders in application.yaml.
@@ -467,6 +475,8 @@ class AuthIntegrationIT {
                 assertThat(db.queryForObject("SELECT count(*) FROM "+schema+".users",Integer.class)).isZero();
                 assertThat(db.queryForObject("SELECT revision FROM "+schema+".catalog_revision WHERE id=1",Long.class)).isZero();
                 assertThat(db.queryForObject("SELECT count(*) FROM "+schema+".flyway_schema_history WHERE success AND version='2'",Integer.class)).isEqualTo(1);
+                assertThat(db.queryForObject("SELECT count(*) FROM "+schema+".request_limits",Integer.class)).isZero();
+                assertThat(db.queryForObject("SELECT count(*) FROM "+schema+".flyway_schema_history WHERE success AND version='3'",Integer.class)).isEqualTo(1);
             } finally { configuration.target(org.flywaydb.core.api.MigrationVersion.LATEST).load().clean(); }
         }
     }
@@ -485,4 +495,157 @@ class AuthIntegrationIT {
         assertThatThrownBy(()->ingest(status)).hasMessage("INVALID_AUDIT_EVENT");
         assertThat(ingest(changes(status,"{\"before\":{\"status\":\"working\"},\"after\":{\"status\":\"completed\"}}" )).accepted()).isEqualTo(1);
     }
+    @Test void loginBackoffIsProgressiveAndCountsSurviveBlockedRequests() {
+        for(int i=0;i<3;i++) assertThatThrownBy(()->auth.login("admin.one","wrong passphrase","192.0.2.50","test")).hasMessage("INVALID_CREDENTIALS");
+        assertThatThrownBy(()->auth.login("ADMIN.ONE",NEXT,"192.0.2.50","test")).isInstanceOf(it.cnr.ilc.lexoauth.common.RateLimitException.class);
+        String pk=secrets.pseudonym("login","admin.one"),ip=secrets.pseudonym("ip","192.0.2.50");
+        assertThat(db.queryForObject("SELECT failed_count FROM login_attempts WHERE principal_key=? AND ip_key=?",Integer.class,pk,ip)).isEqualTo(3);
+        db.update("UPDATE login_attempts SET blocked_until=now()-interval '1 second' WHERE principal_key=? AND ip_key=?",pk,ip);
+        assertThatThrownBy(()->auth.login("admin.one","wrong passphrase","192.0.2.50","test")).hasMessage("INVALID_CREDENTIALS");
+        try { auth.login("admin.one",NEXT,"192.0.2.50","test");fail("Must back off"); }
+        catch(it.cnr.ilc.lexoauth.common.RateLimitException ex) { assertThat(ex.retryAfterSeconds()).isBetween(1L,2L); }
+        db.update("UPDATE login_attempts SET blocked_until=now()-interval '1 second' WHERE principal_key=? AND ip_key=?",pk,ip);
+        assertThatThrownBy(()->auth.login("admin.one","wrong passphrase","192.0.2.50","test")).hasMessage("INVALID_CREDENTIALS");
+        try { auth.login("admin.one",NEXT,"192.0.2.50","test");fail("Must block"); }
+        catch(it.cnr.ilc.lexoauth.common.RateLimitException ex) { assertThat(ex.retryAfterSeconds()).isBetween(895L,900L); }
+        db.update("UPDATE login_attempts SET blocked_until=NULL,window_started_at=now()-interval '16 minutes'");
+        assertThat(auth.login("admin.one",NEXT,"192.0.2.50","test").accessToken()).isNotBlank();
+    }
+    @Test void loginPrincipalAndIpAggregatesPreventRotationBypass() {
+        var reduced=new it.cnr.ilc.lexoauth.security.PersistentLimits(db,secrets,
+                new it.cnr.ilc.lexoauth.config.SecurityProperties(TestKeys.STATE,19456,2,1,5,5,5,900,900,1,30,60,5,900,120,60),
+                new LocalAudit(db,json,new CanonicalJson(json),new AuditSanitizer(json)),transactions);
+        var tx=new org.springframework.transaction.support.TransactionTemplate(transactions);
+        for(int i=0;i<5;i++) { int n=i;tx.executeWithoutResult(status->reduced.loginFailure(reduced.loginWindow("rotating.user","192.0.2."+(n+1)))); }
+        tx.executeWithoutResult(status->assertThat(reduced.loginWindow("rotating.user","198.51.100.1").retryAfter()).isPositive());
+        for(int i=0;i<5;i++) { int n=i;tx.executeWithoutResult(status->reduced.loginFailure(reduced.loginWindow("rotating."+n,"192.0.2.99"))); }
+        tx.executeWithoutResult(status->assertThat(reduced.loginWindow("another.user","192.0.2.99").retryAfter()).isPositive());
+    }
+    @Test void independentLimitInstancesSerializeConcurrentAttemptsAndPersist() throws Exception {
+        var other=new it.cnr.ilc.lexoauth.security.PersistentLimits(db,secrets,securitySettings,
+                new LocalAudit(db,json,new CanonicalJson(json),new AuditSanitizer(json)),transactions);
+        try(var executor=Executors.newFixedThreadPool(8)) {
+            var barrier=new CyclicBarrier(8);List<Future<String>> pending=new ArrayList<>();
+            for(int i=0;i<8;i++) { int n=i;pending.add(executor.submit(()->{
+                barrier.await();try { (n%2==0?limits:other).consume("password",admin.user().id().toString(),"192.0.2."+(n+1),admin.user().id(),"concurrent-limit");return "OK"; }
+                catch(it.cnr.ilc.lexoauth.common.RateLimitException ex) { return "LIMIT"; }
+            })); }
+            List<String> results=new ArrayList<>();for(var f:pending) results.add(f.get(15,TimeUnit.SECONDS));
+            assertThat(results.stream().filter("OK"::equals).count()).isEqualTo(5);
+            assertThat(results.stream().filter("LIMIT"::equals).count()).isEqualTo(3);
+        }
+        assertThatThrownBy(()->other.consume("password",admin.user().id().toString(),"203.0.113.1",admin.user().id(),"after-recreate")).hasMessage("RATE_LIMITED");
+        assertThat(db.queryForObject("SELECT request_count FROM request_limits WHERE scope='password' AND subject_key=?",Integer.class,secrets.pseudonym("rate-subject",admin.user().id().toString()))).isEqualTo(5);
+        assertThat(db.queryForObject("SELECT count(*) FROM security_events WHERE type='RATE_LIMITED'",Integer.class)).isEqualTo(4);
+    }
+    @Test void passwordFailuresConsumeQuotaWithoutChangingPassword() throws Exception {
+        for(int i=0;i<5;i++) mvc.perform(post("/api/v1/auth/change-password").header("Authorization","Bearer "+adminToken())
+                .contentType("application/json").content(json.writeValueAsString(Map.of("currentPassword","incorrect passphrase","newPassword",TEMP))))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/auth/change-password").header("Authorization","Bearer "+adminToken())
+                .contentType("application/json").content(json.writeValueAsString(Map.of("currentPassword",NEXT,"newPassword",TEMP))))
+                .andExpect(status().isTooManyRequests()).andExpect(header().exists("Retry-After"));
+        assertThat(auth.login("admin.one",NEXT,"127.0.0.1","test").accessToken()).isNotBlank();
+        assertThat(db.queryForObject("SELECT count(*) FROM audit_events WHERE event_type='PASSWORD_CHANGED'",Integer.class)).isEqualTo(1); // bootstrap setup only
+    }
+    private String adminToken() {
+        return tokensFor(admin.claims().jti());
+    }
+    private String tokensFor(UUID jti) {
+        // Token text is not stored: recreate the signed envelope from registered claims.
+        var claims=admin.claims();
+        var original=new com.nimbusds.jwt.JWTClaimsSet.Builder().issuer("http://localhost:8081").audience("lexo-server")
+                .subject(claims.userId().toString()).jwtID(jti.toString()).claim("sid",claims.sid().toString()).claim("token_use","access")
+                .issueTime(db.queryForObject("SELECT issued_at FROM access_tokens WHERE jti=?",Timestamp.class,jti)).notBeforeTime(db.queryForObject("SELECT issued_at FROM access_tokens WHERE jti=?",Timestamp.class,jti)).expirationTime(Date.from(claims.expiresAt())).build();
+        var jwt=new com.nimbusds.jwt.SignedJWT(new com.nimbusds.jose.JWSHeader.Builder(com.nimbusds.jose.JWSAlgorithm.RS256).keyID("test-key").type(new com.nimbusds.jose.JOSEObjectType("at+jwt")).build(),original);
+        try {jwt.sign(new com.nimbusds.jose.crypto.RSASSASigner((com.nimbusds.jose.jwk.RSAKey)com.nimbusds.jose.jwk.JWK.parseFromPEMEncodedObjects(Files.readString(TestKeys.PRIVATE))));return jwt.serialize();}
+        catch(Exception ex) {throw new IllegalStateException(ex);}
+    }
+    @Test void adminQuotaDeniesMutationAndExpiresAtWindowBoundary() throws Exception {
+        mvc.perform(get("/api/v1/users").header("Authorization","Bearer "+adminToken())).andExpect(status().isOk());
+        db.update("UPDATE request_limits SET request_count=120 WHERE scope='admin'");
+        long count=db.queryForObject("SELECT count(*) FROM users",Long.class);
+        mvc.perform(post("/api/v1/users").header("Authorization","Bearer "+adminToken()).contentType("application/json")
+                .content(json.writeValueAsString(Map.of("username","blocked.new","initialPassword",TEMP,"role","VIEWER"))))
+                .andExpect(status().isTooManyRequests()).andExpect(header().exists("Retry-After"));
+        assertThat(db.queryForObject("SELECT count(*) FROM users",Long.class)).isEqualTo(count);
+        db.update("UPDATE request_limits SET window_started_at=now()-interval '61 seconds' WHERE scope='admin'");
+        mvc.perform(get("/api/v1/users").header("Authorization","Bearer "+adminToken())).andExpect(status().isOk());
+        assertThat(db.queryForObject("SELECT max(request_count) FROM request_limits WHERE scope='admin'",Integer.class)).isEqualTo(1);
+    }
+    @Test void refreshQuotaPreservesRotationAndReplayStillRevokesWhenThrottled() throws Exception {
+        var login=auth.login("admin.one",NEXT,"127.0.0.1","test");
+        var csrfReply=mvc.perform(get("/api/v1/auth/csrf").cookie(new Cookie("lexo_refresh",login.refresh()))).andExpect(status().isOk()).andReturn().getResponse();
+        String csrf=json.readTree(csrfReply.getContentAsString()).get("csrfToken").asText();
+        var first=mvc.perform(post("/api/v1/auth/refresh").header("Origin","http://localhost:3000").header("X-CSRF-Token",csrf)
+                .cookie(new Cookie("lexo_refresh",login.refresh()),new Cookie("XSRF-TOKEN",csrf))).andExpect(status().isOk()).andReturn().getResponse();
+        String rotated=first.getCookie("lexo_refresh").getValue(),nextCsrf=json.readTree(first.getContentAsString()).get("csrfToken").asText();
+        db.update("UPDATE request_limits SET request_count=30 WHERE scope='refresh'");
+        mvc.perform(post("/api/v1/auth/refresh").header("Origin","http://localhost:3000").header("X-CSRF-Token",nextCsrf)
+                .cookie(new Cookie("lexo_refresh",rotated),new Cookie("XSRF-TOKEN",nextCsrf)))
+                .andExpect(status().isTooManyRequests()).andExpect(header().exists("Retry-After"));
+        assertThat(db.queryForObject("SELECT used_at IS NULL FROM refresh_tokens WHERE token_hash=?",Boolean.class,it.cnr.ilc.lexoauth.security.Secrets.hash(rotated))).isTrue();
+        mvc.perform(post("/api/v1/auth/refresh").header("Origin","http://localhost:3000").header("X-CSRF-Token",csrf)
+                .cookie(new Cookie("lexo_refresh",login.refresh()),new Cookie("XSRF-TOKEN",csrf)))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("REFRESH_TOKEN_REUSE"));
+        assertThatThrownBy(()->identity.authenticate(login.accessToken(),false)).hasMessage("SESSION_REVOKED");
+    }
+    @Test void malformedRefreshAlsoConsumesIpQuota() {
+        for(int i=0;i<30;i++) assertThatThrownBy(()->auth.refresh(null,"invalid-refresh","192.0.2.44")).hasMessage("INVALID_TOKEN");
+        assertThatThrownBy(()->auth.refresh("unknown-token","invalid-refresh","192.0.2.44")).hasMessage("RATE_LIMITED");
+    }
+    @Test void httpSecurityDenialsAreAuditedWithoutRawCredentialsOrIp() throws Exception {
+        String rawToken="opaque-credential-never-log-this";
+        mvc.perform(get("/api/v1/auth/me").header("Authorization","Bearer "+rawToken)).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/auth/login").contentType("application/json").content(json.writeValueAsString(Map.of("username","admin.one","password",NEXT))))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/users").header("X-LexO-Service-Key",rawToken)).andExpect(status().isForbidden());
+        assertThat(db.queryForList("SELECT type FROM security_events WHERE type IN ('TOKEN_REJECTED','CSRF_REJECTED','ACCESS_DENIED')",String.class))
+                .contains("TOKEN_REJECTED","CSRF_REJECTED","ACCESS_DENIED");
+        String stored=json.writeValueAsString(db.queryForList("SELECT * FROM security_events"));
+        assertThat(stored).doesNotContain(rawToken,NEXT,"127.0.0.1");
+    }
+    @Test void userProfileAuditPreservesBeforeAfterNullsAndRedactsSecrets() {
+        var user=create("profile.audit",Role.VIEWER,List.of());
+        users.patch(admin,user.id(),user.version(),Map.of("displayName","Visible name","email","valid@example.org"),"profile-patch");
+        var node=json.readTree(db.queryForObject("SELECT changes::text FROM audit_events WHERE event_type='USER_UPDATED' AND request_id='profile-patch'",String.class));
+        assertThat(node.get("before").get("displayName").isNull()).isTrue();assertThat(node.get("after").get("email").asText()).isEqualTo("valid@example.org");
+        var clearing=new HashMap<String,Object>();clearing.put("email",null);
+        users.patch(admin,user.id(),users.view(user.id()).version(),clearing,"clear-profile");
+        var cleared=json.readTree(db.queryForObject("SELECT changes::text FROM audit_events WHERE event_type='USER_UPDATED' AND request_id='clear-profile'",String.class));
+        assertThat(cleared.get("before").get("email").asText()).isEqualTo("valid@example.org");assertThat(cleared.get("after").get("email").isNull()).isTrue();
+    }
+    @Test void identityMetricsTrackCommittedChangesAndLiveGauges() throws Exception {
+        double successes=metrics.counter("auth_login_success").count(),failures=metrics.counter("auth_login_failure").count(),revocations=metrics.counter("auth_revocation").count();
+        var login=auth.login("admin.one",NEXT,"192.0.2.70","metrics-login");
+        assertThat(metrics.counter("auth_login_success").count()).isEqualTo(successes+1);
+        assertThatThrownBy(()->auth.login("admin.one","incorrect passphrase","192.0.2.71","metrics-fail")).hasMessage("INVALID_CREDENTIALS");
+        assertThat(metrics.counter("auth_login_failure").count()).isEqualTo(failures+1);
+        assertThat(metrics.find("auth_active_sessions").gauge().value()).isEqualTo(2);
+        assertThat(metrics.find("auth_online_users").gauge().value()).isEqualTo(1);
+        auth.logout(login.sessionId(),"metrics-logout");auth.logout(login.sessionId(),"metrics-logout-repeat");
+        assertThat(metrics.counter("auth_revocation").count()).isEqualTo(revocations+1);
+        assertThat(metrics.find("auth_active_sessions").gauge().value()).isEqualTo(1);
+        double introspections=metrics.counter("auth_introspection").count();
+        mvc.perform(post("/api/v1/internal/tokens/introspect").header("X-LexO-Service-Key",Files.readString(TestKeys.SERVICE)).header("Authorization","Bearer "+adminToken())).andExpect(status().isOk());
+        mvc.perform(post("/api/v1/internal/tokens/introspect")).andExpect(status().isUnauthorized());
+        assertThat(metrics.counter("auth_introspection").count()).isEqualTo(introspections+2);
+        double denied=metrics.counter("auth_authorization_denied").count();
+        var viewer=create("metric.viewer",Role.VIEWER,List.of());var p=identity.authenticate(ordinary(viewer.username()).accessToken(),false);
+        authorization.check(p,new AuthorizationService.Check(AuthorizationService.Operation.WRITE,List.of(ROOT)),"metric-deny");
+        assertThat(metrics.counter("auth_authorization_denied").count()).isEqualTo(denied+1);
+        assertThat(metrics.getMeters().stream().filter(m->m.getId().getName().startsWith("auth_")).flatMap(m->m.getId().getTags().stream())).isEmpty();
+    }
+    @Test void requestQuotaSurvivesBusinessRollbackButRevocationMetricDoesNot() {
+        double before=metrics.counter("auth_revocation").count();
+        var tx=new org.springframework.transaction.support.TransactionTemplate(transactions);
+        tx.executeWithoutResult(status->{
+            limits.consume("password",admin.user().id().toString(),"192.0.2.22",admin.user().id(),"rollback-limit");
+            auth.logout(admin.claims().sid(),"rollback-logout");status.setRollbackOnly();
+        });
+        assertThat(db.queryForObject("SELECT max(request_count) FROM request_limits WHERE scope='password'",Integer.class)).isEqualTo(1);
+        assertThat(db.queryForObject("SELECT revoked_at IS NULL FROM sessions WHERE id=?",Boolean.class,admin.claims().sid())).isTrue();
+        assertThat(metrics.counter("auth_revocation").count()).isEqualTo(before);
+    }
+
 }

@@ -24,11 +24,11 @@ import tools.jackson.databind.ObjectMapper;
 @org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication(type=org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication.Type.SERVLET)
 public class SecurityConfiguration {
     @Bean SecurityFilterChain security(HttpSecurity http,LiveIdentity identity,Secrets secrets,ObjectMapper mapper,
-                                       AuthProperties properties) throws Exception {
+                                       AuthProperties properties,PersistentLimits limits,AuthMetrics metrics) throws Exception {
         var cors=new CorsConfiguration(); cors.setAllowedOrigins(properties.allowedOrigins()); cors.setAllowCredentials(true);
         cors.setAllowedMethods(List.of("GET","POST","PATCH","DELETE","OPTIONS"));
         cors.setAllowedHeaders(List.of("Authorization","Content-Type","X-CSRF-Token","X-Request-ID","If-Match"));
-        cors.setExposedHeaders(List.of("X-Request-ID","ETag"));
+        cors.setExposedHeaders(List.of("X-Request-ID","ETag","Retry-After"));
         var source=new UrlBasedCorsConfigurationSource(); source.registerCorsConfiguration("/api/v1/**",cors);
         http.cors(c->c.configurationSource(source)).csrf(c->c.disable())
                 .sessionManagement(c->c.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -56,6 +56,7 @@ public class SecurityConfiguration {
                     @Override protected void doFilterInternal(HttpServletRequest req,HttpServletResponse res,FilterChain chain)
                             throws IOException,ServletException {
                         String path=req.getRequestURI(); boolean internal=path.startsWith("/api/v1/internal/") || path.equals("/actuator/prometheus");
+                        if(path.equals("/api/v1/internal/tokens/introspect") && req.getMethod().equals("POST")) metrics.introspection();
                         boolean optional=Set.of("/api/v1/auth/csrf","/api/v1/auth/login","/api/v1/auth/refresh","/api/v1/auth/logout").contains(path);
                         try {
                             if(internal && (req.getHeader("Origin")!=null || req.getHeader("Sec-Fetch-Site")!=null
@@ -70,13 +71,19 @@ public class SecurityConfiguration {
                                 authorities.add(new SimpleGrantedAuthority("ROLE_"+principal.user().role()));
                                 if(internal) authorities.add(new SimpleGrantedAuthority("SERVICE"));
                                 req.setAttribute("principal",principal);
+                                if(path.equals("/api/v1/auth/change-password"))
+                                    limits.consume("password",principal.user().id().toString(),req.getRemoteAddr(),principal.user().id(),RequestIds.get(req));
+                                if(principal.user().role()==it.cnr.ilc.lexoauth.user.Role.ADMINISTRATOR &&
+                                        (path.equals("/api/v1/users") || path.startsWith("/api/v1/users/") || path.equals("/api/v1/audit/events")))
+                                    limits.consume("admin",principal.user().id().toString(),req.getRemoteAddr(),principal.user().id(),RequestIds.get(req));
                                 SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(principal,null,authorities));
                             } else if(internal) {
                                 if(userRequired) throw new ApiException(401,"INVALID_TOKEN");
                                 SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated("service",null,List.of(new SimpleGrantedAuthority("SERVICE"))));
                             }
                             chain.doFilter(req,res);
-                        } catch(ApiException ex) { Problems.write(req,res,ex.status(),ex.code(),mapper); }
+                        } catch(ApiException ex) { if(ex instanceof RateLimitException rate) res.setHeader("Retry-After",Long.toString(rate.retryAfterSeconds()));
+                            Problems.write(req,res,ex.status(),ex.code(),mapper); }
                         catch(DataAccessException ex) { Problems.write(req,res,503,"AUTH_SERVICE_UNAVAILABLE",mapper); }
                         finally { SecurityContextHolder.clearContext(); }
                     }

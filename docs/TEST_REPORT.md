@@ -1,30 +1,60 @@
-# Rapporto verifiche — 9 ottobre 2026
+# Rapporto verifiche — 10 ottobre 2026, incremento0.3.0
 
-Ambiente: macOS arm64, Temurin21.0.12.1, Maven3.10.0, PostgreSQL locale18.6.
-Database temporaneo dedicato in /private/tmp, porta55481, accesso solo loopback.
-Nessun database condiviso e nessuna risorsa GraphDB utilizzati.
-Docker non disponibile: PostgreSQL17/Testcontainers e Compose NON eseguiti su questo host.
-La CI è configurata per Testcontainers PostgreSQL17; nessuna esecuzione CI remota è stata avviata.
+Ambiente: macOS arm64, Temurin21.0.12.1, Maven3.10.0, Docker Desktop4.94.0,
+Engine29.8.2, Compose5.5.1, PostgreSQL18.6 in container temporanei.
+PostgreSQL18 è la versione accettata dall'utente; non è richiesta la verifica17.
+Nessun database condiviso né risorsa GraphDB utilizzati; LexO-server invariato.
 
-Verifica finale incremento0.2.0: `mvn clean verify` con JAVA_HOME21 e TEST_DB_URL/TEST_DB_USERNAME espliciti.
-Esito: **56 test, 0 errori, 0 fallimenti, 0 saltati**: 16 CoreSecurityTest,
-1 OpenApiContractTest, 39 AuthIntegrationIT. JAR standalone0.2.0 prodotto in target.
-Report JUnit in target/surefire-reports e target/failsafe-reports; log target/verification.log.
-Migrazioni V1+V2 verificate sia da schema vuoto sia in upgrade da V1, in schemi temporanei
-dedicati rimossi al termine. Nessun admin creato dalle migrazioni. Il primo incremento
-committato in8cc0ade aveva32 test passati; questo incremento ne aggiunge24.
+Verifica: `mvn clean verify` con JAVA_HOME21, Docker Desktop e Testcontainers2.0.5.
+Esito: **70 test, 0 errori, 0 fallimenti, 0 saltati**: 16 CoreSecurityTest,
+3 SecuritySettingsTest,1 OpenApiContractTest,50 AuthIntegrationIT.
+V1–V3 verificate da schema vuoto e in upgrade da V1, senza admin inventati.
+Report JUnit: target/surefire-reports e target/failsafe-reports; log target/verification.log.
+Controllo OpenAPI ripetuto dopo aggiornamento della documentazione: PASS.
+
+Build Docker multistage: PASS, immagine Java21 e UID10001, filesystem read-only.
+Compose isolato lexo-auth-third-test su loopback18081: PASS, PostgreSQL18.6,
+backend/proxy healthy. Individuato e corretto il nome del secret RSA nel Compose.
+`scripts/smoke-compose.py`: PASS su database nuovo, senza credenziali nei log/argomenti:
+startup senza utenti, CLI ripetuta idempotente, setup token limitato, CSRF/login/cambio
+password, JWKS pubblico, introspection e autorizzazione live, isolamento proxy,
+presenza, patch con versione e audit, riavvio auth con sessione valida, logout con
+JWT immediatamente negato. Container/network/volume test rimossi dopo la verifica.
+CI configurata per PostgreSQL18 e smoke Compose; esecuzione remota NON_RUN.
+
+## Nuove verifiche0.3.0
+
+- Backoff progressivo1s/2s e blocco900s; credenziali valide non aggirano il blocco;
+  contatori invariati dai tentativi respinti e ripristino alla fine finestra.
+- Aggregati username e IP impediscono aggiramento mediante rotazione account/IP.
+- Due oggetti limiter con lo stesso DB,8 richieste concorrenti e quota5: esattamente
+  5 ammesse e3 negate; contatore ancora attivo dopo ricreazione dell'istanza.
+- Rate limit password/admin tramite HTTP429+Retry-After, senza mutazioni; quota
+  persistente anche se il lavoro fallisce/rollback. Reset solo a scadenza finestra.
+- Rate refresh anche per credenziali inesistenti; rotazione sotto limite e nessun
+  consumo token quando limitato; replay revoca anche con quota già esaurita.
+- Parametri Argon2 configurati verificati, minimo19MiB/2/1 e chiavi mancanti/deboli
+  respinte; service key ruotata mantiene HMAC CSRF/cursor/pseudonimi di stato.
+- Rifiuti Bearer/CSRF/service key auditati senza credenziali o IP raw; before/after
+  profilo preserva null e valori cambiati, con sanitizzazione comune.
+- Metriche login/revoche/denial dopo commit; rollback non incrementa revoche,
+  idempotenza senza doppio conteggio; gauge live sessioni/online; conteggio di
+  introspection valida/negata e assenza label username/URI/IP.
+
+I primi due incrementi avevano32 e56 test passati. Questo aggiunge14 test e una
+prova separata del deployment reale; non sostituisce le suite GraphDB/end-to-end.
 
 ## Copertura rispetto alla specifica
 
-PASS si riferisce ai casi effettivamente verificati su PostgreSQL18.6, non certifica PostgreSQL17.
+PASS si riferisce ai casi effettivamente verificati su PostgreSQL18.6, PostgreSQL17 non è più requisito del perimetro accettato.
 PARZIALE indica che solo una parte del criterio originale è presente/eseguita.
 
 | Criteri | Stato | Evidenza/limite |
 |---|---|---|
-| A01,A02 | PASS locale | Schema completo V1+V2, upgrade, bootstrap ripetibile e senza HTTP |
+| A01,A02 | PASS locale | Schema completo V1–V3, upgrade, bootstrap ripetibile e senza HTTP |
 | A03,A04,A05 | PARZIALE | Quattro ruoli, username case-insensitive/deleted, delete logica; matrice API completa da estendere |
 | A06,A07 | PASS locale | VIEWER negato su users; concorrenti disable, mai zero admin; ultimo admin demote negato |
-| A08,A09 | PARZIALE | Credenziali generiche, 5 fallimenti, blocco persistito; restart/multi-istanza non testati |
+| A08,A09 | PARZIALE | Credenziali generiche, aggregati/backoff, lock concorrenti/istanze, quota persistita; restart reale durante attacco/multi-processo ancora da testare |
 | A10,A11,A12,A13 | PASS locale | Setup solo pwd+jwt, me negato, challenge monouso, Unicode/hash/cambio/login |
 | A14,A15 | PARZIALE | Firma alterata, algoritmoRS512, claim/header12 casi; none/HS256 da aggiungere |
 | A16 | PASS locale | JWT firmato ma jti non nel ledger negato |
@@ -44,7 +74,7 @@ PARZIALE indica che solo una parte del criterio originale è presente/eseguita.
 | A40 | PASS locale | Staging non modifica catalogo; timeout ABORTED persistito senza deattivazioni; completamento atomico/idempotente |
 | L24,L25,L27,L28,L29 (lato auth) | PASS locale | Deduplica canonica, conflitto rollback batch, redazione READ ALL, attore DELETED, redazione secret/troncamento64KiB |
 | L01–L35 (end-to-end) | NOT_RUN | Nessun LexO-server/GraphDB; outbox e consegna reale non verificati |
-| P01–P08 | NOT_RUN | Performance, fault injection, scanner e restore residui |
+| P01–P08 | NOT_RUN | Performance, fault injection, scanner e restore residui; smoke di riavvio semplice auth PASS |
 | S01–S14 | NOT_RUN | Test LexO-server fuori perimetro di questo intervento |
 
 Verifiche aggiuntive PASS: API/OpenAPI coerenti senza route non implementate pubblicizzate,

@@ -1,12 +1,12 @@
 services:
   postgres:
-    image: postgres:17
+    image: postgres:18
     environment:
       POSTGRES_DB: ${DB_NAME:?Set DB_NAME}
       POSTGRES_USER: ${DB_USERNAME:?Set DB_USERNAME}
       POSTGRES_PASSWORD_FILE: /run/secrets/db_password
     secrets: [db_password]
-    volumes: [postgres_data:/var/lib/postgresql/data]
+    volumes: [postgres_data:/var/lib/postgresql]
     networks: [backend]
     healthcheck:
       test: [CMD-SHELL, 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
@@ -23,12 +23,28 @@ services:
       JWT_ISSUER: ${JWT_ISSUER:?Set issuer}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-lexo-server}
       JWT_ACTIVE_KID: ${JWT_ACTIVE_KID:?Set active kid}
-      JWT_PRIVATE_KEY_FILE: /run/secrets/jwt_private.pem
+      JWT_PRIVATE_KEY_FILE: /run/secrets/jwt_private
       LEXO_SERVICE_KEY_FILE: /run/secrets/service_key
+      LEXO_STATE_KEY_FILE: /run/secrets/state_key
+      ARGON_MEMORY_KIB: ${ARGON_MEMORY_KIB:-19456}
+      ARGON_ITERATIONS: ${ARGON_ITERATIONS:-2}
+      ARGON_PARALLELISM: ${ARGON_PARALLELISM:-1}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?Set allowed origins}
       COOKIE_SECURE: ${COOKIE_SECURE:?Set cookie security}
+      LOGIN_LIMIT: ${LOGIN_LIMIT:-5}
+      LOGIN_PRINCIPAL_LIMIT: ${LOGIN_PRINCIPAL_LIMIT:-20}
+      LOGIN_IP_LIMIT: ${LOGIN_IP_LIMIT:-100}
+      LOGIN_WINDOW_SECONDS: ${LOGIN_WINDOW_SECONDS:-900}
+      LOGIN_BLOCK_SECONDS: ${LOGIN_BLOCK_SECONDS:-900}
+      LOGIN_BACKOFF_SECONDS: ${LOGIN_BACKOFF_SECONDS:-1}
+      REFRESH_LIMIT: ${REFRESH_LIMIT:-30}
+      REFRESH_WINDOW_SECONDS: ${REFRESH_WINDOW_SECONDS:-60}
+      PASSWORD_LIMIT: ${PASSWORD_LIMIT:-5}
+      PASSWORD_WINDOW_SECONDS: ${PASSWORD_WINDOW_SECONDS:-900}
+      ADMIN_LIMIT: ${ADMIN_LIMIT:-120}
+      ADMIN_WINDOW_SECONDS: ${ADMIN_WINDOW_SECONDS:-60}
       RESOURCE_SYNC_TIMEOUT_SECONDS: ${RESOURCE_SYNC_TIMEOUT_SECONDS:-3600}
-    secrets: [db_password,jwt_private,service_key]
+    secrets: [db_password,jwt_private,service_key,state_key]
     networks: [backend]
     expose: ['8081']
     depends_on:
@@ -58,3 +74,4 @@ secrets:
   db_password: {file: '${SECRETS_DIR:?Set SECRETS_DIR}/db_password'}
   jwt_private: {file: '${SECRETS_DIR:?Set SECRETS_DIR}/jwt_private.pem'}
   service_key: {file: '${SECRETS_DIR:?Set SECRETS_DIR}/service_key'}
+  state_key: {file: '${SECRETS_DIR:?Set SECRETS_DIR}/state_key'}

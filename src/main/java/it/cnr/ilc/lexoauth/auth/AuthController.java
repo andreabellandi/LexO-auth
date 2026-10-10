@@ -38,7 +38,7 @@ public class AuthController {
     @PostMapping("/refresh") public Map<String,Object> refresh(HttpServletRequest req,HttpServletResponse res) {
         String raw=CsrfProtection.cookie(req,"lexo_refresh"); UUID sid=auth.refreshSession(raw);
         csrf.verify(req,sid);
-        return response(auth.refresh(raw,RequestIds.get(req)),res);
+        return response(auth.refresh(raw,RequestIds.get(req),req.getRemoteAddr()),res);
     }
     private Map<String,Object> response(AuthService.LoginResult result,HttpServletResponse res) {
         if(result.passwordChangeToken()!=null) return Map.of("passwordChangeRequired",true,"passwordChangeToken",result.passwordChangeToken(),"expiresIn",300);

@@ -1,4 +1,4 @@
-# API dell'incremento 0.2.0
+# API dell'incremento 0.3.0
 
 Base `/api/v1`, Bearer per endpoint protetti, no-store, errori problem+json con code/requestId.
 OpenAPI 3.1 statica in `openapi.json` comprende solo gli endpoint effettivamente presenti.
@@ -66,3 +66,20 @@ rispettivamente completed→revised e revised→completed; STATUS_CHANGE solo wo
 changes è obbligatorio e deve identificare almeno un predicato oppure un campo before/after.
 L'attore può ora essere cancellato
 logicamente e la sessione scaduta: la consegna ritardata resta valida.
+
+## Throttling
+
+HTTP429 RATE_LIMITED include Retry-After in secondi; non ritentare prima della scadenza.
+Login: 5 fallimenti per username+IP in900s bloccano900s. Dal terzo fallimento backoff1s,
+poi2s (configurabile); username e IP hanno anche contatori indipendenti, rispettivamente
+20 e100 fallimenti, per contrastare la rotazione di IP o account. Un successo pulisce
+solo i contatori username/pair, non l'abuso IP verso altri account.
+Refresh: 30 richieste/60s per sessione e IP; password: 5/900s per utente e IP;
+amministrazione: 120/60s per amministratore e IP su /users, /users/** e /audit/events.
+Ogni limite è configurabile. Counter persistenti con lock PostgreSQL, senza cache locale.
+I tentativi di cambio password e amministrazione consumano quota anche quando la
+validazione o la transazione fallisce. Un refresh riutilizzato revoca comunque la
+famiglia prima del controllo quota. IP = indirizzo peer, nessuna fiducia in X-Forwarded-For.
+Dietro il proxy più client possono condividere il limite IP; dimensionarlo per il deploy.
+
+Il terzo incremento non aggiunge route REST: completa il comportamento di quelle esistenti.

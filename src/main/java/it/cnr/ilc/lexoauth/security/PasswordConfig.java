@@ -6,7 +6,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 @Configuration
 public class PasswordConfig {
-    @Bean PasswordEncoder passwordEncoder() {
-        return new Argon2PasswordEncoder(16,32,1,19*1024,2);
+    @Bean public PasswordEncoder passwordEncoder(it.cnr.ilc.lexoauth.config.SecurityProperties properties) {
+        return new Argon2PasswordEncoder(16,32,properties.argonParallelism(),properties.argonMemoryKib(),properties.argonIterations());
     }
 }

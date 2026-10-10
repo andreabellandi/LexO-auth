@@ -1,6 +1,6 @@
 # Deploy
 
-Compose include solo LexO-auth, PostgreSQL 17 e proxy locale. PostgreSQL non pubblica porte;
+Compose include solo LexO-auth, PostgreSQL 18 e proxy locale. PostgreSQL non pubblica porte;
 auth è disponibile solo sulla rete backend; il proxy ascolta su loopback e blocca le API interne.
 Immagini con tag di linea ricevono patch al rebuild; per produzione pin digest verificati.
 Nessuna immagine incorpora chiavi, account o password. Auth esegue con UID 10001,
@@ -12,14 +12,44 @@ secret manager persistente. `.env.example` è un esempio: i placeholder non sono
 Il Compose fornito è una base di sviluppo, non un deploy produzione verificato.
 
 Variabili: DB_URL, DB_USERNAME, DB_PASSWORD (oppure DB_PASSWORD_FILE nell'immagine),
-JWT_PRIVATE_KEY_FILE, JWT_ACTIVE_KID, JWT_ISSUER, JWT_AUDIENCE, LEXO_SERVICE_KEY_FILE,
+JWT_PRIVATE_KEY_FILE, JWT_ACTIVE_KID, JWT_ISSUER, JWT_AUDIENCE, LEXO_SERVICE_KEY_FILE, LEXO_STATE_KEY_FILE,
 CORS_ALLOWED_ORIGINS, COOKIE_SECURE, RESOURCE_SYNC_TIMEOUT_SECONDS (default3600);
 scadenze documentate in .env.example.
 Readiness controlla DB; materiale chiavi mancante/errato impedisce già lo startup.
 Liveness e readiness non espongono dettagli. Prometheus richiede chiave servizio.
-Counter audit_events_ingested_total e audit_events_duplicate_total disponibili; gli altri
-counter applicativi richiesti dalla v1 sono ancora lavoro residuo.
+Metriche: auth_login_success_total, auth_login_failure_total, auth_active_sessions,
+auth_online_users, auth_introspection_total, auth_authorization_denied_total,
+auth_revocation_total, audit_events_ingested_total, audit_events_duplicate_total,
+http_server_requests. Le metriche delle mutazioni incrementano solo dopo commit.
 
 Non è fornito un Compose integrato con LexO-server/GraphDB: l'utente ha escluso le
 modifiche e l'integrazione del server da questo intervento. Il backend auth non richiede
 né contatta LexO-server per avviarsi.
+
+## Incremento0.3.0
+
+PostgreSQL18 è la versione accettata dall'utente e il riferimento di Compose/CI/Testcontainers.
+Volume montato su /var/lib/postgresql, come previsto dall'[immagine ufficiale PostgreSQL18](https://hub.docker.com/_/postgres).
+Un eventuale volume PG17 esistente richiede una migrazione dump/restore dedicata; non
+riusare direttamente la sua directory dati con il nuovo tag. Nessuna migrazione di
+volumi esistenti viene eseguita automaticamente.
+
+Nuovo secret obbligatorio state_key: HMAC persistente e distinto dal servizio.
+Argon2 e tutti i limiti .env.example sono inoltrati da Compose. Il secret RSA
+jwt_private è montato e configurato con lo stesso nome /run/secrets/jwt_private.
+La build multistage e il deploy di sviluppo macOS sono verificati con lo smoke
+script; questo non certifica TLS/ACL/restore di un ambiente produzione.
+
+Smoke test riproducibile: usare un progetto Compose lexo-auth-*-test o lexo-auth-*-smoke
+nuovo, con database vuoto e segreti di prova, quindi eseguire:
+
+```sh
+python3 scripts/smoke-compose.py --env-file /percorso/compose.env \
+  --project lexo-auth-smoke-test --base-url http://localhost:8081
+```
+
+Lo script rifiuta un database che contiene utenti, non cancella dati e usa credenziali
+generate in memoria/stdin. Controlla startup, CLI idempotente, setup/login/CSRF, JWKS,
+introspection/authorization interne, isolamento proxy, presenza/profilo/audit, riavvio
+e logout. La CI include lo stesso smoke su database dedicato e provisioning dei
+file0600 all'UID10001; l'esecuzione remota della CI non è ancora avvenuta.

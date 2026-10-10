@@ -2,8 +2,8 @@
 
 Generare chiavi in directory esclusa da Git: `sh scripts/generate-dev-secrets.sh ./secrets`.
 Conservare RSA privata e secret in storage persistente; non rigenerare al riavvio.
-Flyway esegue V1 automaticamente. Il bootstrap CLI funziona anche senza web server:
-`java -jar target/lexo-auth-0.2.0-SNAPSHOT.jar create-admin --username nome.admin`.
+Flyway esegue V1–V3 automaticamente. Il bootstrap CLI funziona anche senza web server:
+`java -jar target/lexo-auth-0.3.0-SNAPSHOT.jar create-admin --username nome.admin`.
 Richiede la stessa configurazione del servizio; password letta da console senza eco oppure stdin.
 La ripetizione, se esiste già un admin anche disabilitato, non crea un altro account.
 
@@ -35,8 +35,7 @@ Audit: batch<=100 eventi e1MiB; 200 indica persistenza confermata, duplicates è
 idempotente. AUDIT_EVENT_CONFLICT indica riuso di un eventId per un payload divergente;
 non rigenerare casualmente l'ID per nascondere il problema. Consultare /audit/events come
 admin e /me/history per il proprio storico. Il dettaglio segue READ live, mai grant storici.
-Ordinamento DESC timestamp+eventId; nextCursor è firmato e legato ai filtri. Durante una
-rotazione del segreto servizio i cursor precedenti diventano invalidi: ricominciare la lista.
+Ordinamento DESC timestamp+eventId; nextCursor è firmato e legato ai filtri. La rotazione del segreto servizio non invalida CSRF/cursor o pseudonimi: usa una chiave distinta.
 
 Fingerprint canonico: oggetti con chiavi ordinate, numeri BigDecimal normalizzati,
 ownerUris ordinati come insieme, altri array con ordine originale, UUID/Instant nel formato
@@ -49,3 +48,23 @@ sessionId oppure all=true, più reason simbolica. I token opachi accidentalmente
 come reason sono oscurati anche nel DB sessioni. Ripetere la revoca non duplica l'audit.
 GET interno /tokens/revoked usa since opzionale, limit1–1000 e nextCursor; l'ordine è
 (revoked_at,jti) ASC. È diagnostica, non sostituisce l'introspezione live.
+
+## Chiave di stato e password
+
+LEXO_STATE_KEY_FILE è un nuovo segreto obbligatorio in0.3.0: almeno32 byte casuali in
+Base64 standard, distinto da service key attiva/precedente. Conservarlo e condividerlo
+fra tutte le istanze; Compose lo monta come /run/secrets/state_key. Una migrazione da
+0.2 richiede di provisionarlo e comporta una sola transizione dei pseudonimi login,
+con nuovi contatori, CSRF e cursor: gli access JWT e refresh non cambiano. Non ruotarlo
+insieme alla service key. Ruotarlo deliberatamente invalida CSRF/cursor e cambia
+namespace dei limiti: predisporre una migrazione coordinata; nessun reset automatico.
+
+ARGON_MEMORY_KIB (19456..262144), ARGON_ITERATIONS (2..10), ARGON_PARALLELISM (1..8)
+controllano i nuovi hash. I vecchi hash rimangono verificabili perché contengono il
+costo usato. Prima di alzare i costi misurare latenza/RAM nel proprio ambiente.
+Un benchmark sistematico con carico concorrente resta da eseguire.
+
+I limiti .env.example sono persistenti e operano anche fra istanze. I lock acquisiscono
+le chiavi in ordine per evitare inversioni. Le quote HTTP sono committate prima delle
+mutazioni; il loro rollback non restituisce quota. Non eliminare contatori attivi per
+sbloccare involontariamente abuso. La retention di questi contatori resta da configurare.
