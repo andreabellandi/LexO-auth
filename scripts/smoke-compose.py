@@ -4,9 +4,13 @@
 Requires empty users table; generates credentials only in memory/stdin. Caller owns
 Compose up/down and test secrets. --recovery stops test services and restores a
 snapshot into a new database in the same disposable project, leaving the source intact.
+--rotation recreates Auth with synthetic replacement RSA/service keys and overlap overlays.
 """
 import argparse
+import base64
+from contextlib import contextmanager
 import http.cookiejar
+import http.client
 import json
 from pathlib import Path
 import secrets
@@ -16,6 +20,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import urllib.parse
 import uuid
 
 
@@ -27,6 +32,7 @@ def main():
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--retention", action="store_true", help="Verify scheduled retention on synthetic expired audit events")
     parser.add_argument("--recovery", action="store_true", help="Verify backup/restore and a real PostgreSQL outage in this disposable project")
+    parser.add_argument("--rotation", action="store_true", help="Verify RSA/service overlap and withdrawal with synthetic keys")
     args = parser.parse_args()
     if not args.project.startswith("lexo-auth-") or not any(mark in args.project for mark in ("-test", "-smoke")):
         raise RuntimeError("Use a dedicated lexo-auth-* Compose test project")
@@ -66,11 +72,11 @@ def main():
             raise RuntimeError(f"HTTP smoke failure: {method} {path} expected {expected}, received {reply.code}")
         return json.loads(body) if body and reply.headers.get("Content-Type", "").startswith("application/") else None
 
-    def internal(path, data=None, token=None, expected=200, method="POST", headers=None):
+    def internal(path, data=None, token=None, expected=200, method="POST", headers=None, service_key=None):
         # Credentials go to curl through stdin, never command-line arguments or output.
         config = f'url = "http://localhost:8081{path}"\nrequest = "{method}"\nsilent\nshow-error\n'
         if path.startswith("/api/v1/internal/"):
-            service = command(["exec", "-T", "lexo-auth", "cat", "/run/secrets/service_key"]).strip()
+            service = service_key if service_key is not None else command(["exec", "-T", "lexo-auth", "cat", "/run/secrets/service_key"]).strip()
             config += 'header = ' + json.dumps("X-LexO-Service-Key: " + service) + "\n"
         if token:
             config += 'header = ' + json.dumps("Authorization: Bearer " + token) + "\n"
@@ -181,9 +187,98 @@ def main():
     internal("/api/v1/internal/tokens/introspect", token=token, expected=401)
     public("/api/v1/auth/me", token=token, expected=401)
     print("PASS committed logout invalidates established access JWT", flush=True)
-    if args.recovery:
+    if args.rotation:
+        with rotation(command, compose, root, internal, public, jar, password, public_keys, token):
+            if args.recovery:
+                recovery(command, compose, environment, internal, public, jar, base, password,
+                         public("/.well-known/jwks.json")["keys"])
+    elif args.recovery:
         recovery(command, compose, environment, internal, public, jar, base, password, public_keys)
     print("COMPOSE SMOKE PASSED (LexO-auth only; PostgreSQL18)", flush=True)
+
+
+@contextmanager
+def rotation(command, compose, root, internal, public, jar, password, original_keys, revoked_token):
+    jar.clear()
+    csrf = public("/api/v1/auth/csrf")["csrfToken"]
+    login = public("/api/v1/auth/login", "POST", {"username": "smoke.admin", "password": password}, csrf=csrf)
+    old_token, csrf = login["accessToken"], login["csrfToken"]
+    page = public("/api/v1/audit/events?limit=1", token=old_token)
+    cursor = page.get("nextCursor")
+    if len(original_keys) != 1 or not cursor:
+        raise RuntimeError("Rotation requires one original key and a paginated audit fixture")
+    old_service = command(["exec", "-T", "lexo-auth", "cat", "/run/secrets/service_key"]).strip()
+    new_kid = "rotation-" + uuid.uuid4().hex
+    with tempfile.TemporaryDirectory(prefix="lexo-auth-rotation-") as directory:
+        rotating = Path(directory)
+        generated = subprocess.run(["sh", str(root / "scripts/generate-dev-secrets.sh"), str(rotating / "secrets")],
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        if generated.returncode:
+            raise RuntimeError("Cannot generate synthetic rotation secrets")
+        command(["run", "--rm", "-T", "--no-deps", "--user", "0", "--cap-add", "CHOWN",
+                 "--cap-add", "DAC_OVERRIDE", "--volume", str(rotating / "secrets") + ":/rotation",
+                 "--entrypoint", "sh", "lexo-auth", "-c", "umask 077; "
+                 "cp /run/secrets/service_key /rotation/previous_service_key && "
+                 "chown 10001:10001 /rotation/*"])
+        public_directory = rotating / "public-jwks"
+        public_directory.mkdir(mode=0o755)
+        public_directory.chmod(0o755)
+        (public_directory / "previous.json").write_text(json.dumps(original_keys[0]))
+        (public_directory / "previous.json").chmod(0o644)
+        env = rotating / "rotation.env"
+        env.write_text("JWT_PREVIOUS_PUBLIC_KEYS_DIR=" + str(public_directory) + "\n"
+                       "JWT_PREVIOUS_PUBLIC_KEY_FILES=/run/lexo/previous-jwks/previous.json\n"
+                       "LEXO_PREVIOUS_SERVICE_KEY_FILE=" + str(rotating / "secrets/previous_service_key") + "\n")
+        active = rotating / "active.json"
+        active.write_text(json.dumps({"services": {"lexo-auth": {"environment": {"JWT_ACTIVE_KID": new_kid}}},
+            "secrets": {"jwt_private": {"file": str(rotating / "secrets/jwt_private.pem")},
+                        "service_key": {"file": str(rotating / "secrets/service_key")}}}))
+        compose[4:4] = ["--env-file", str(env)]
+        compose[-2:-2] = ["-f", str(root / "deploy/compose.rsa-rotation.yaml"),
+                         "-f", str(root / "deploy/compose.service-rotation.yaml"), "-f", str(active)]
+
+        def recreate():
+            command(["config", "--quiet"])
+            command(["up", "--no-build", "--no-deps", "--force-recreate", "-d", "--wait", "--wait-timeout", "60", "lexo-auth"])
+            command(["restart", "proxy"])
+            wait_public_jwks(public)
+
+        recreate()
+        keys = public("/.well-known/jwks.json")["keys"]
+        if {key["kid"] for key in keys} != {original_keys[0]["kid"], new_kid} or any("d" in key for key in keys):
+            raise RuntimeError("Overlapping JWKS must contain only the two public keys")
+        internal("/api/v1/internal/tokens/introspect", token=old_token, service_key=old_service)
+        internal("/api/v1/internal/tokens/introspect", token=old_token)
+        internal("/api/v1/internal/tokens/introspect", token=revoked_token, expected=401, service_key=old_service)
+        public("/api/v1/audit/events?limit=1&cursor=" + urllib.parse.quote(cursor, safe=""), token=old_token)
+        refreshed = public("/api/v1/auth/refresh", "POST", csrf=csrf)
+        token, csrf = refreshed["accessToken"], refreshed["csrfToken"]
+        header = json.loads(base64.urlsafe_b64decode(token.split(".")[0] + "=="))
+        if header["kid"] != new_kid:
+            raise RuntimeError("Refresh did not issue a token with the replacement key")
+        internal("/api/v1/internal/tokens/introspect", token=token, service_key=old_service)
+        internal("/api/v1/internal/tokens/introspect", token=token)
+        print("PASS RSA/service overlap: old/new credentials, prior revocation, CSRF, cursor and refresh preserved", flush=True)
+
+        withdrawn = rotating / "withdrawn.json"
+        withdrawn.write_text(json.dumps({"services": {"lexo-auth": {"environment": {
+            "JWT_PREVIOUS_PUBLIC_KEY_FILES": "", "LEXO_PREVIOUS_SERVICE_KEY_FILE": ""}}}}))
+        compose[-2:-2] = ["-f", str(withdrawn)]
+        recreate()
+        keys = public("/.well-known/jwks.json")["keys"]
+        if len(keys) != 1 or keys[0]["kid"] != new_kid:
+            raise RuntimeError("Withdrawn RSA key still published")
+        internal("/api/v1/internal/tokens/introspect", token=old_token, expected=401)
+        problem = internal("/api/v1/internal/tokens/introspect", token=token, service_key=old_service, expected=401)
+        if problem.get("code") != "INVALID_SERVICE_KEY":
+            raise RuntimeError("Withdrawn service secret still accepted")
+        internal("/api/v1/internal/tokens/introspect", token=token)
+        public("/api/v1/audit/events?limit=1&cursor=" + urllib.parse.quote(cursor, safe=""), token=token)
+        public("/api/v1/auth/logout", "POST", token=token, csrf=csrf, expected=204)
+        internal("/api/v1/internal/tokens/introspect", token=token, expected=401)
+        print("PASS key withdrawal: old credentials denied; new session, cursor and CSRF/logout functional", flush=True)
+        # Keep temporary mounts present if the caller runs recovery with this configuration.
+        yield
 
 
 def recovery(command, compose, environment, internal, public, jar, base, password, original_keys):
@@ -235,7 +330,7 @@ def recovery(command, compose, environment, internal, public, jar, base, passwor
                  "lexo-auth", "-c", "umask 077; cp /run/secrets/jwt_private /recovery/jwt_private.pem && "
                  "cp /run/secrets/service_key /recovery/service_key && cp /run/secrets/state_key /recovery/state_key && "
                  "cp /run/secrets/db_password /recovery/db_password && "
-                 "chown 10001:10001 /recovery/* && chmod 600 /recovery/*"])
+                 "chmod 600 /recovery/* && chown 10001:10001 /recovery/*"])
         command(["stop", "--timeout", "10", "lexo-auth"])
         before = snapshot(source)
         command(["exec", "-T", "postgres", "sh", "-c", 'umask 077; exec pg_dump -U "$1" -d "$2" -Fc -f "$3"',
@@ -257,6 +352,7 @@ def recovery(command, compose, environment, internal, public, jar, base, passwor
         command(["up", "--no-build", "--no-deps", "--force-recreate", "-d", "--wait", "--wait-timeout", "60", "lexo-auth"])
         command(["restart", "proxy"])
         wait_ready()
+        wait_public_jwks(public)
         internal("/api/v1/internal/tokens/introspect", token=token)
         internal("/api/v1/internal/tokens/introspect", token=retired["accessToken"], expected=401)
         restored_user = public("/api/v1/auth/me", token=token)
@@ -301,6 +397,20 @@ def recovery(command, compose, environment, internal, public, jar, base, passwor
         public("/api/v1/auth/logout", "POST", token=fresh["accessToken"], csrf=fresh["csrfToken"], expected=204)
         internal("/api/v1/internal/tokens/introspect", token=fresh["accessToken"], expected=401)
         print("PASS restored refresh replay revokes the family; fresh login/logout remain functional", flush=True)
+
+
+def wait_public_jwks(public):
+    # Compose waits for Auth health; nginx has no healthcheck and may still be
+    # starting after restart. Retry only this public read, never a mutation.
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        try:
+            if public("/.well-known/jwks.json").get("keys"):
+                return
+        except (urllib.error.URLError, http.client.RemoteDisconnected, OSError, RuntimeError):
+            pass
+        time.sleep(0.25)
+    raise RuntimeError("Public JWKS did not become available after proxy restart")
 
 
 if __name__ == "__main__":

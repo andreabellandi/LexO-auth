@@ -1,4 +1,4 @@
-# API dell'incremento 0.6.0
+# API dell'incremento 0.7.0
 
 Base `/api/v1`, Bearer per endpoint protetti, no-store, errori problem+json con code/requestId.
 OpenAPI 3.1 statica in `openapi.json` comprende solo gli endpoint effettivamente presenti.

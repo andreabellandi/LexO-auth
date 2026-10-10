@@ -28,9 +28,16 @@ public class TokenCodec {
         for(var path:properties.previousPublicKeyFiles()) {
             // Previous public keys are JWK JSON including their original kid.
             RSAKey old=RSAKey.parse(Files.readString(path));
-            if(old.isPrivate() || old.size()<3072 || old.getKeyID()==null || keys.containsKey(old.getKeyID()))
+            if(old.isPrivate() || old.size()<3072 || old.getKeyID()==null || old.getKeyID().isBlank()
+                    || keys.containsKey(old.getKeyID())
+                    || (old.getAlgorithm()!=null && !JWSAlgorithm.RS256.equals(old.getAlgorithm()))
+                    || (old.getKeyUse()!=null && !KeyUse.SIGNATURE.equals(old.getKeyUse()))
+                    || (old.getKeyOperations()!=null && !old.getKeyOperations().equals(Set.of(KeyOperation.VERIFY))))
                 throw new IllegalStateException("Invalid previous public JWK");
-            keys.put(old.getKeyID(),old);
+            // Publish only local RSA verification material, not certificate URLs or
+            // unrelated metadata from an imported public JWK.
+            keys.put(old.getKeyID(),new RSAKey.Builder(old.toRSAPublicKey()).keyID(old.getKeyID())
+                    .algorithm(JWSAlgorithm.RS256).keyUse(KeyUse.SIGNATURE).build());
         }
         var issuer=java.net.URI.create(properties.issuer());
         if(!issuer.isAbsolute() || issuer.getHost()==null || properties.issuer().contains("<")

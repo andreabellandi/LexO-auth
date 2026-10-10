@@ -91,3 +91,15 @@ su un mount di prova, per produrre secret0600 leggibili dall'UID10001 anche su L
 Il servizio Auth conserva UID10001, cap_drop ALL e filesystem read-only.
 Questa verifica locale non certifica storage/cifratura/promozione di produzione;
 esecuzione GitHub ancora NON_RUN.
+
+## Incremento0.7.0
+
+Due overlay opzionali e indipendenti completano il deploy della sovrapposizione
+chiavi: `deploy/compose.rsa-rotation.yaml` monta JWK pubbliche precedenti read-only;
+`deploy/compose.service-rotation.yaml` monta la precedente service key come secret.
+Il Compose base non richiede file aggiuntivi. Variabili e procedura in
+[OPERATIONS.md](OPERATIONS.md); nessuna chiave di stato o credenziale DB viene
+rigenerata dalla rotazione. I file rimangono esterni all'immagine/repository.
+Lo smoke `--rotation` esercita entrambi gli overlay reali, rinnovo token e ritiro
+delle credenziali precedenti; CI include anche retention e recovery dopo rotazione.
+La verifica GitHub e le rotazioni distribuite fra più istanze restano NON_RUN.

@@ -1,0 +1,9 @@
+# Optional overlay, independent of RSA rotation. Existing clients can use the previous secret.
+services:
+  lexo-auth:
+    environment:
+      LEXO_PREVIOUS_SERVICE_KEY_FILE: /run/secrets/previous_service_key
+    secrets: [previous_service_key]
+secrets:
+  previous_service_key:
+    file: ${LEXO_PREVIOUS_SERVICE_KEY_FILE:?Set host file containing the previous service secret}

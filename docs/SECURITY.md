@@ -7,6 +7,9 @@ Password ammesse: 12–128 code point Unicode. Nessun vincolo arbitrario di comp
 RSA privata persistente >=3072 bit, RS256 esclusivo. Controlli di algoritmo, kid allowlist,
 typ, token_use, issuer, audience, tempi e UUID. JWK URL/jku/x5u incorporati sono rifiutati.
 Le chiavi precedenti sono file JWK pubblici con kid originale, configurati a startup.
+Kid vuoti/duplicati, componenti private, RSA debole e metadati alg/use/key_ops
+incompatibili sono respinti. Le JWK precedenti pubblicate includono solo materiale locale
+di verifica RSA, kid, alg RS256 e use sig; URL di certificati importati sono esclusi.
 Access token registrati nel ledger: una firma valida da sola non consente l'accesso.
 
 Refresh random 256 bit, solo SHA-256 in DB. Rotazione atomica; replay revoca tutti i token
@@ -86,3 +89,13 @@ Log HTTP JSON con requestId, route template, status e durata; nessun path/query/
 header raw. Le patch profilo hanno before/after, inclusi null, sanitizzati e leggibili
 solo con le policy dello storico già esistenti. Le metriche hanno nomi fissi senza
 username, URI o IP come label e contano le mutazioni solo dopo commit.
+
+## Rotazione0.7.0
+
+Overlay Compose indipendenti per RSA e service key con sovrapposizione. La nuova
+privata firma i nuovi JWT; le precedenti pubbliche verificano i token ancora validi.
+Il ritiro rimuove immediatamente la chiave dall'allowlist/JWKS. Le revoche persistite
+restano vincolanti anche durante la sovrapposizione; cambiare chiavi non riattiva
+una sessione revocata. La state key conservata mantiene CSRF, cursor e pseudonimi.
+Test crittografici espliciti respingono JWT senza firma e HS256 firmati usando
+come segreto il materiale della pubblica RSA (algorithm confusion).

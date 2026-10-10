@@ -2,7 +2,7 @@
 
 Backend indipendente Java 21 / Spring Boot 4.1.1, PostgreSQL 18 e Flyway.
 Implementazione avviata dalla specifica tecnica v1.1 del 9 ottobre 2026.
-Incremento 0.6.0: non modifica LexO-server e non costituisce la release v1 completa.
+Incremento 0.7.0: non modifica LexO-server e non costituisce la release v1 completa.
 
 Disponibili: bootstrap CLI senza account predefiniti, Argon2id, primo cambio password,
 JWT RS256/RSA 3072/JWKS, ledger dei token, refresh rotanti con rilevamento replay,
@@ -20,6 +20,8 @@ I rifiuti precoci del body, CORS e firewall sono auditati con errori JSON
 sanificati; i body vengono validati interamente entro i limiti prima delle mutazioni.
 I tempi di attesa database sono finiti e configurabili; lo smoke di recovery
 verifica ripristino delle tabelle/chiavi e indisponibilità PostgreSQL su fixture isolate.
+Overlay Compose dedicati consentono la rotazione RSA/service key con sovrapposizione;
+lo smoke verifica continuità delle sessioni e ritiro delle vecchie credenziali.
 Il servizio accetta gli eventi dal futuro connettore: non effettua operazioni RDF.
 
 ## Build e test

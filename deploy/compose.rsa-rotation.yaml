@@ -1,0 +1,12 @@
+# Optional overlay: docker compose -f compose.yaml -f deploy/compose.rsa-rotation.yaml ...
+services:
+  lexo-auth:
+    environment:
+      JWT_PREVIOUS_PUBLIC_KEY_FILES: ${JWT_PREVIOUS_PUBLIC_KEY_FILES:?Set comma-separated paths under /run/lexo/previous-jwks}
+    volumes:
+      - type: bind
+        source: ${JWT_PREVIOUS_PUBLIC_KEYS_DIR:?Set directory containing previous public JWK JSON files}
+        target: /run/lexo/previous-jwks
+        read_only: true
+        bind:
+          create_host_path: false

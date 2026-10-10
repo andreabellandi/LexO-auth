@@ -3,7 +3,7 @@
 Generare chiavi in directory esclusa da Git: `sh scripts/generate-dev-secrets.sh ./secrets`.
 Conservare RSA privata e secret in storage persistente; non rigenerare al riavvio.
 Flyway esegue V1–V4 automaticamente. Il bootstrap CLI funziona anche senza web server:
-`java -jar target/lexo-auth-0.6.0-SNAPSHOT.jar create-admin --username nome.admin`.
+`java -jar target/lexo-auth-0.7.0-SNAPSHOT.jar create-admin --username nome.admin`.
 Richiede la stessa configurazione del servizio; password letta da console senza eco oppure stdin.
 La ripetizione, se esiste già un admin anche disabilitato, non crea un altro account.
 
@@ -12,7 +12,8 @@ un nuovo kid e private PEM, impostare JWT_PREVIOUS_PUBLIC_KEY_FILES, riavviare. 
 la vecchia pubblica almeno fino alla scadenza massima degli access token e challenge emessi
 con essa più 30s. Più istanze devono pubblicare la medesima allowlist.
 Rotazione servizio: impostare LEXO_PREVIOUS_SERVICE_KEY_FILE nel JAR, nuovo file attivo,
-aggiornare chiamanti e poi rimuovere il precedente. Compose non configura ancora la finestra doppia.
+aggiornare chiamanti e poi rimuovere il precedente. Gli overlay Compose descritti
+sotto consentono entrambe le rotazioni in modo indipendente.
 
 Backup: esportare con `pg_dump` usando credenziali da file/secret store; cifrare il dump e
 salvare separatamente il materiale chiavi. Ripristinare in un DB isolato con `pg_restore`,
@@ -164,3 +165,53 @@ audit, replay refresh e nuovo login/logout. Arresta poi PostgreSQL, verifica503 
 le probe, riavvia PostgreSQL e controlla recupero senza riavviare Auth.
 Il chiamante deve sempre eseguire `docker compose down --volumes` sul progetto di
 prova: elimina anche il database ripristinato e il dump temporaneo.
+
+## Rotazione Compose — incremento 0.7.0
+
+La configurazione viene caricata all'avvio; ruotare il materiale tramite secret
+manager e ricreare Auth. Conservare DB, issuer, audience e state key durante la
+rotazione: la service key non deve diventare la chiave HMAC di CSRF/cursor/limiti.
+Usare un nuovo kid per la nuova privata RSA; esportare prima la sola JWK pubblica
+del kid precedente dal JWKS. Ogni istanza deve ricevere la stessa allowlist.
+
+Per RSA, impostare nell'env file due variabili:
+
+```dotenv
+JWT_PREVIOUS_PUBLIC_KEYS_DIR=/percorso/assoluto/jwks-pubbliche
+JWT_PREVIOUS_PUBLIC_KEY_FILES=/run/lexo/previous-jwks/precedente.json
+```
+
+La directory host deve esistere e contenere solo JWK JSON pubbliche leggibili dal
+container. Per più chiavi, usare una lista di percorsi container separati da virgola.
+`deploy/compose.rsa-rotation.yaml` monta la directory read-only; non la crea se manca.
+Aggiornare JWT_ACTIVE_KID e la privata corrente nel secret store; mantenere le
+precedenti pubbliche per almeno `max(JWT_ACCESS_TTL_SECONDS,300)+30` secondi dopo
+l'ultima emissione con la vecchia privata, e fino all'aggiornamento dei verificatori.
+
+```sh
+docker compose --env-file .env -f compose.yaml -f deploy/compose.rsa-rotation.yaml \
+  up --no-deps --force-recreate -d --wait --wait-timeout 60 lexo-auth
+docker compose --env-file .env -f compose.yaml -f deploy/compose.rsa-rotation.yaml restart proxy
+```
+
+Per la chiave servizio, impostare LEXO_PREVIOUS_SERVICE_KEY_FILE al **file host**
+contenente la vecchia chiave Base64, leggibile da UID10001, e provisionare la nuova
+chiave attiva. Usare `-f deploy/compose.service-rotation.yaml`, al posto dell'overlay
+RSA oppure insieme. L'overlay monta il file come secret e configura nell'app
+`/run/secrets/previous_service_key`. Nel JAR la stessa variabile indica invece il
+percorso direttamente accessibile al processo. Aggiornare tutti i chiamanti durante
+la sovrapposizione; l'app accetta entrambe le chiavi e mantiene sessioni/HMAC.
+Il proxy viene riavviato per aggiornare la risoluzione del container ricreato.
+
+Alla fine della sovrapposizione, ricreare Auth senza l'overlay corrispondente,
+con env e secret attivi aggiornati; poi riavviare il proxy. Le chiavi ritirate non
+sono più accettate; rimuovere una pubblica RSA prima della scadenza rende subito
+inutilizzabili gli access JWT firmati con essa. I refresh restano credenziali opache
+nel DB e possono emettere token con la nuova chiave.
+
+Le JWK precedenti richiedono kid non vuoto/univoco, RSA>=3072, nessuna componente
+privata. Metadati omessi sono normalizzati; se presenti, alg deve essere RS256,
+use sig e key_ops solo verify. Certificati/URL extra non sono pubblicati nel JWKS.
+Configurazioni incompatibili impediscono l'avvio. Lo smoke `--rotation` verifica
+sovrapposizione e ritiro con chiavi sintetiche sul progetto sacrificabile; ritira
+subito quelle precedenti per provarne il rifiuto, senza attendere la scadenza.

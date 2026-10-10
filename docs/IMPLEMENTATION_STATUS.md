@@ -1,4 +1,4 @@
-# Stato implementazione — incremento 0.6.0
+# Stato implementazione — incremento 0.7.0
 
 Data: 10 ottobre 2026. Richiesta utente: iniziare il backend; sviluppare solo LexO-auth,
 non modificare LexO-server. Repository nuovo in `/Users/andrea/NetBeansProjects/LexO-auth`.
@@ -16,6 +16,7 @@ non modificare LexO-server. Repository nuovo in `/Users/andrea/NetBeansProjects/
 | Metriche | Implementate | Counter richiesti lato auth, gauge live sessioni/online, conteggio dopo commit e nessuna label identificativa |
 | OpenAPI | Implementata per API presenti | Documento3.1 statico e test di corrispondenza alle route |
 | Recovery e guasti DB | Verificati localmente | Timeout pool/driver/query validati; rollback query, restore DB/chiavi in ambiente separato, revoche/replay preservati, outage fisico503 e recupero senza riavvio Auth |
+| Rotazione chiavi | Implementata e verificata localmente | Overlay Compose RSA/service indipendenti; JWK pubbliche precedenti validate; continuità sessioni/revoche/CSRF/cursor, firma con nuova privata e ritiro immediato delle vecchie credenziali |
 | Adattamento LexO-server | Non eseguito | Escluso dall'utente; working tree non modificato |
 | End-to-end con GraphDB | Non verificato | Richiede adattamento server e ambiente dedicato |
 | Storico RDF configurabile | Pianificato, non implementato | Requisito del 10 ottobre: SECURED con/senza storico; STANDALONE solo senza storico; [piano e criteri H01–H07](HISTORY_CONFIGURATION_PLAN.md) |
@@ -32,7 +33,8 @@ non modificare LexO-server. Repository nuovo in `/Users/andrea/NetBeansProjects/
 - Benchmark della retention su grandi volumi e crash/restart durante la pulizia;
   le prove di concorrenza/rollback su PostgreSQL sono incluse nel quarto incremento.
 - Benchmark Argon2 e limiti sotto carico; eventuale denylist password offline.
-- Performance e resilienza, kill/restart durante refresh/ingest e rotazione RSA.
+- Performance e resilienza, kill/restart durante refresh/ingest e rotazione
+  distribuita fra più istanze; sovrapposizione/ritiro RSA e service su Compose locale verificati.
 - Validatore OpenAPI completo/springdoc compatibile, formatter/lint, scanner dipendenze/SAST/segreti CI.
 - Deployment produzione TLS/ACL e verifica remota CI; la build e il Compose locale sono verificati.
 - Completamento della matrice A01–A40 e dei test L/P/S nel rispettivo perimetro;
@@ -96,6 +98,24 @@ outage503/readiness DOWN/liveness UP, riconnessione e replay refresh verificati.
 Container, network e volume di test rimossi. [TEST_REPORT.md](TEST_REPORT.md)
 riporta evidenze e limiti: P08 PASS locale, A31 PASS lato Auth e integrazione Server
 NOT_RUN. CI aggiornata; esecuzione remota NON_RUN. LexO-server invariato.
+
+## Settimo incremento — 0.7.0
+
+Precedente commit: `2572649`. Nessuna nuova route REST, migrazione o chiave richiesta
+al deploy base. Overlay opzionali per RSA pubbliche precedenti e service key precedente,
+utilizzabili singolarmente o insieme. JWK private/deboli, kid vuoti/duplicati e
+metadati incompatibili impediscono l'avvio; il JWKS normalizza le pubbliche importate.
+Aggiunti14 test crittografici/configurazione: overlap access/setup, firma nuova,
+ritiro, normalizzazione,9 configurazioni non valide, JWT none/HS256 respinti.
+**126 test superati** (53 unitari/contratto,73 integrazione PostgreSQL18.6).
+Build Docker e smoke `--retention --rotation --recovery`: PASS. Sessioni e revoche
+conservate, entrambe le service key ammesse durante overlap, refresh firmato dalla
+nuova privata, vecchie credenziali negate dopo il ritiro; cursor e CSRF ancora validi.
+Restore e outage verificati anche dopo rotazione. Ritentata solo lettura pubblica
+JWKS per attendere l'avvio del proxy ricreato; nessun retry delle mutazioni.
+La procedura documenta attese di scadenza e coordinamento; lo smoke usa solo fixture
+e ritira subito le vecchie chiavi per provarne il rifiuto. CI aggiornata ma NON_RUN
+da GitHub; rotazione multi-istanza e produzione non verificate. LexO-server invariato.
 
 **LexO-auth completo: NO. Adattamento LexO-server completo: NO (fuori perimetro).
 Integrazione end-to-end verificata: NO.** L'incremento è verificato nel solo backend

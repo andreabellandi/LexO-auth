@@ -1,4 +1,48 @@
-# Rapporto verifiche — 10 ottobre 2026, incremento0.6.0
+# Rapporto verifiche — 10 ottobre 2026, incremento0.7.0
+
+Settimo incremento: `mvn clean verify` **PASS**, 126 test,0 errori,0 fallimenti,
+0 saltati: 16 CoreSecurityTest,3 DatabaseSettingsTest,3 SecuritySettingsTest,
+14 TokenRotationTest,1 OpenApiContractTest,3 RetentionSettingsTest,
+6 RequestBodyLimitTest,7 HttpSecurityBoundaryTest,73 AuthIntegrationIT.
+Temurin21/macOS arm64, PostgreSQL18.6 via Testcontainers, cache Maven isolata.
+Nessun DB condiviso o GraphDB; LexO-server invariato.
+
+14 nuove verifiche:
+
+- Vecchi access/setup verificati con RSA precedente durante overlap; setup ancora
+  isolato; nuovi token firmati con il nuovo kid e non accettati dal vecchio codec.
+- Ritiro della pubblica precedente: vecchi token negati, nuovi ancora validi e JWKS
+  con la sola nuova pubblica; nessuna componente privata in entrambe le fasi.
+- JWK minima/pubblica normalizzata a RS256/sig, URL certificato importato escluso.
+- Startup negato per9 configurazioni: componente privata, RSA2048, kid mancante,
+  vuoto, uguale all'attivo o duplicato nella lista, algRS512, use enc, key_ops sign.
+- JWT senza firma/alg none e HS256 con materiale pubblico RSA come segreto negati.
+
+Build Docker0.7.0 PASS. Compose `lexo-auth-seventh-test` su loopback18081,
+smoke `--retention --rotation --recovery` PASS. Gli overlay RSA/service effettivi
+caricano chiavi sintetiche nuove e le precedenti, conservando DB/state key:
+JWT emesso prima del riavvio ancora valido, JWT revocato ancora negato, entrambe
+le service key ammesse, cursor preesistente e CSRF validi; refresh emette con nuovo
+kid. Dopo ritiro: vecchio JWT401, vecchia service key401 INVALID_SERVICE_KEY,
+nuovo JWT accettato, cursor/CSRF/logout ancora operativi. Restore/outage/replay
+del sesto incremento ripetuti dopo rotazione, insieme a tutti i controlli precedenti.
+File temporanei protetti; container/network/volume di prova rimossi dal cleanup.
+
+Il primo tentativo dello smoke ha incontrato una disconnessione durante il riavvio
+del proxy senza healthcheck. Aggiunta attesa sulla sola GET pubblica JWKS; nessun
+retry di login/refresh/logout. Smoke ripetuto con successo. Permessi dei helper
+ordinati prima del cambio ownership, senza richiedere capability FOWNER.
+Log: `/private/tmp/lexo-auth-seventh-{verify,build,smoke,cleanup}.log`.
+Python/JSON/CI+overlay YAML syntax, Compose config e `git diff --check`: PASS.
+Contratto OpenAPI0.7.0 verificato. Nessuna nuova route REST o migrazione.
+
+Limiti: sovrapposizione di una chiave RSA precedente e una service key su singola
+istanza reale; la lista configurabile di più pubbliche rimane supportata dal codec.
+Nello smoke il ritiro è immediato per testare il rifiuto: non simula l'attesa di
+scadenza in produzione. Coordinamento di istanze/verificatori remoti, TLS/ACL,
+CI GitHub e altri requisiti residui rimangono NON_RUN. La release v1 è incompleta.
+
+## Evidenze del sesto incremento — 0.6.0
 
 Sesto incremento: `mvn clean verify` **PASS**, 112 test, 0 errori, 0 fallimenti,
 0 saltati: 16 CoreSecurityTest,3 DatabaseSettingsTest,3 SecuritySettingsTest,
@@ -189,7 +233,8 @@ PARZIALE indica che solo una parte del criterio originale è presente/eseguita.
 | A06,A07 | PASS locale | VIEWER negato su users; concorrenti disable, mai zero admin; ultimo admin demote negato |
 | A08,A09 | PARZIALE | Credenziali generiche, aggregati/backoff, lock concorrenti/istanze, quota persistita; restart reale durante attacco/multi-processo ancora da testare |
 | A10,A11,A12,A13 | PASS locale | Setup solo pwd+jwt, me negato, challenge monouso, Unicode/hash/cambio/login |
-| A14,A15 | PARZIALE | Firma alterata, algoritmoRS512, claim/header12 casi; none/HS256 da aggiungere |
+| A14 | PASS locale | Firma alterata, alg none e HS256 con pubblica RSA come segreto negati; solo RS256 |
+| A15 | PARZIALE | Claim/header12 casi errati negati; estendere matrice HTTP e claim mancanti |
 | A16 | PASS locale | JWT firmato ma jti non nel ledger negato |
 | A17 | NOT_RUN | Scadenza access reale + refresh da aggiungere |
 | A18,A19 | PASS locale | Due refresh concorrenti, replay revoca committata, logout una sessione conserva l'altra |
