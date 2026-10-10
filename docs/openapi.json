@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "LexO-auth",
-    "version": "0.10.0",
+    "version": "0.11.0",
     "description": "LexO-auth identity, URI authorization, sessions, resource synchronization and audit APIs. LexO-server integration remains separate. Throttling persistente: HTTP429 RATE_LIMITED e Retry-After su login, refresh, cambio password e amministrazione."
   },
   "paths": {
@@ -1011,7 +1011,7 @@
     },
     "/api/v1/presence/online": {
       "get": {
-        "summary": "Global distinct online users",
+        "summary": "Global logged-in users with ACTIVE or IDLE presence",
         "operationId": "get__api_v1_presence_online",
         "security": [
           {
@@ -1023,7 +1023,9 @@
             "description": "Successful operation",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/PresenceSnapshot"
+                }
               }
             }
           },
@@ -1037,7 +1039,8 @@
               }
             }
           }
-        }
+        },
+        "description": "One entry per user with at least one valid session, independently of roles or URI grants. ACTIVE requires a recent heartbeat and human activity in the same session; otherwise IDLE remains visible until all sessions expire or are revoked. displayName falls back to username. Polling does not update presence."
       }
     },
     "/.well-known/jwks.json": {
@@ -2004,6 +2007,33 @@
           }
         }
       }
+    },
+    "/api/v1/presence/activity": {
+      "post": {
+        "summary": "Human interaction of authenticated session; restores ACTIVE presence",
+        "operationId": "post__api_v1_presence_activity",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful operation"
+          },
+          "default": {
+            "description": "Problem details",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "No request body or user/session identifier. Scoped to the ordinary Bearer session. Coalesced writes at most every 15 seconds; never extends session expiry."
+      }
     }
   },
   "components": {
@@ -2854,6 +2884,61 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "PresencePerson": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "userId",
+          "username",
+          "displayName",
+          "status"
+        ],
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "username": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string",
+            "description": "Configured display name or username fallback"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "IDLE"
+            ]
+          }
+        }
+      },
+      "PresenceSnapshot": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "asOf",
+          "count",
+          "users"
+        ],
+        "properties": {
+          "asOf": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PresencePerson"
+            }
           }
         }
       }

@@ -2,8 +2,8 @@
 
 Generare chiavi in directory esclusa da Git: `sh scripts/generate-dev-secrets.sh ./secrets`.
 Conservare RSA privata e secret in storage persistente; non rigenerare al riavvio.
-Flyway esegue V1–V4 automaticamente. Il bootstrap CLI funziona anche senza web server:
-`java -jar target/lexo-auth-0.10.0-SNAPSHOT.jar create-admin --username nome.admin`.
+Flyway esegue V1–V5 automaticamente. Il bootstrap CLI funziona anche senza web server:
+`java -jar target/lexo-auth-0.11.0-SNAPSHOT.jar create-admin --username nome.admin`.
 Richiede la stessa configurazione del servizio; password letta da console senza eco oppure stdin.
 La ripetizione, se esiste già un admin anche disabilitato, non crea un altro account.
 
@@ -233,7 +233,7 @@ La suite di integrazione aggiunge un contesto PostgreSQL separato con access TTL
 per verificare la scadenza effettiva e il rinnovo via HTTP; `mvn verify` richiede
 circa un minuto aggiuntivo per questa prova, senza manipolare clock o ledger.
 
-## Sessioni e presenza — incremento 0.9.0
+## Sessioni e presenza — incrementi 0.9.0 e 0.11.0
 
 L'autenticazione live confronta le scadenze assoluta/idle della sessione con
 `now()` PostgreSQL, nella stessa query che verifica il ledger dell'access token.
@@ -247,12 +247,22 @@ Il refresh rinnova solo il termine idle, limita la nuova credenziale al termine
 assoluto della sessione e non aggiorna `last_seen_at`. L'heartbeat aggiorna solo
 `last_seen_at` della sessione autenticata, con intervallo minimo15s; il polling
 degli online non lo aggiorna. Login multipli contano come un unico utente online.
-La suite verifica le finestre15s/90s e le scadenze lunghe tramite timestamp di
-fixture PostgreSQL controllati; non attende12 ore/7 giorni e non simula il frontend.
+Dal0.11.0 activity aggiorna last_activity_at e last_seen_at della propria sessione;
+gli utenti inattivi restano elencati con stato IDLE. ACTIVE richiede connessione
+e attività recenti nella stessa sessione. Configurare PRESENCE_IDLE_AFTER_SECONDS
+(default120, min30, max86400) e PRESENCE_ONLINE_WINDOW_SECONDS (default90).
+Entrambe le variabili sono inoltrate da Compose. Il gauge auth_online_users ora
+include gli inattivi con sessione valida. Flyway V5 inizializza l'attività delle
+sessioni esistenti al login originale (created_at), senza interpretare heartbeat
+passati come interazioni umane. Non richiede nuove chiavi né modifiche a LexO-server.
+La suite verifica finestre e scadenze lunghe tramite timestamp di fixture
+PostgreSQL controllati e attende realmente31s per la soglia idle configurata a30s;
+non attende12 ore/7 giorni e non simula il frontend.
 Per la scadenza effettiva del JWT resta il test con TTL60s del precedente incremento.
 
-Nessuna nuova API REST, variabile, chiave o migrazione. Il Compose e gli overlay
-esistenti continuano a essere la configurazione del deploy locale.
+[Guida per polling, heartbeat, attività e icone](PRESENCE_FRONTEND.md).
+Le API di presenza non prolungano la durata della sessione; mantenere il normale
+flusso refresh del frontend. Un client chiuso diventa IDLE fino a scadenza o revoca.
 
 ## Verifiche dei confini di autorizzazione — incremento 0.10.0
 

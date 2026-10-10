@@ -121,6 +121,18 @@ il clock dell'istanza Java: mantenere gli orologi sincronizzati. Nessuna modific
 allo schema, alle variabili o agli overlay. Build e smoke completo locale PASS;
 deploy produzione e CI remota restano NON_RUN.
 
+## Incremento0.11.0 — presenza globale
+
+Flyway V5 aggiunge last_activity_at alle sessioni. Sulle righe esistenti conserva
+il momento del login come ultima attività nota; non forza logout o reset di token.
+Compose passa PRESENCE_IDLE_AFTER_SECONDS (default120, intervallo30–86400) e
+PRESENCE_ONLINE_WINDOW_SECONDS (default90). La seconda finestra classifica lo stato
+IDLE ma non esclude più un utente con una sessione ancora valida.
+auth_online_users include gli inattivi; auth_active_sessions mantiene la semantica
+precedente. Aggiornare i client per leggere displayName/status e inviare activity
+su interazioni reali. [Contratto e guida frontend](PRESENCE_FRONTEND.md).
+Non sono necessari endpoint nuovi in LexO-server né associazioni a risorse.
+
 ## Incremento0.10.0
 
 La configurazione del deploy rimane quella esistente. Lo smoke aggiunge una

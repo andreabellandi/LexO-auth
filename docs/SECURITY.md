@@ -13,7 +13,11 @@ di verifica RSA, kid, alg RS256 e use sig; URL di certificati importati sono esc
 Access token registrati nel ledger: una firma valida da sola non consente l'accesso.
 
 Refresh random 256 bit, solo SHA-256 in DB. Rotazione atomica; replay revoca tutti i token
-della sessione. Il heartbeat non estende né scadenza assoluta né idle refresh.
+della sessione. Heartbeat e activity non estendono né scadenza assoluta né idle refresh.
+Presence/activity usa solo il sid verificato dal Bearer; eventuali identificatori
+inviati dal client non possono selezionare altre sessioni. L'elenco globale espone
+solo userId/username/displayName/status a utenti con login ordinario valido, per
+tutti i ruoli. Non pubblica email, IP o dettagli di sessione; non dipende dai grant URI.
 Cookie HttpOnly per refresh, SameSite=Lax, path /api/v1/auth, senza Domain.
 CSRF firmato HMAC con nonce e scadenza: anonimo per login, associato al sid per refresh/logout.
 Richiesti header X-CSRF-Token, cookie XSRF-TOKEN e Origin/Referer nella allowlist;

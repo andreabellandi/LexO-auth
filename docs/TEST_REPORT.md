@@ -1,4 +1,63 @@
-# Rapporto verifiche — 10 ottobre 2026, incremento0.10.0
+# Rapporto verifiche — 10 ottobre 2026, incremento0.11.0
+
+Undicesimo incremento: `mvn clean verify` **PASS**,246 test,0 errori,0 fallimenti,
+0 saltati:65 unitari/contratto,179 AuthIntegrationIT,1 PresenceExpiryIT e1
+TokenExpiryIT. Temurin21/macOS arm64, PostgreSQL18.6 via Testcontainers, cache
+Maven isolata. LexO-server invariato; nessun DB condiviso o GraphDB.
+
+Estensione richiesta dall'utente: presenza globale degli utenti loggati con
+nome e stato ACTIVE/IDLE, senza associazione a risorse. POST activity è nuovo;
+GET online aggiunge displayName/status e mantiene gli inattivi in elenco finché
+esiste una sessione valida. La vecchia esclusione A35 dopo90s senza heartbeat
+è superata dal nuovo requisito. Il gauge online conta anche gli inattivi.
+
+21 nuovi test:
+
+- 3 configurazione: default120s, override, limiti30–86400s;1 contratto OpenAPI
+  per campi pubblici/stati e activity senza body.
+- 4 ruoli senza grant URI: stesso elenco globale, nome visualizzato e soli quattro
+  campi pubblici, senza email o identificatori di sessione.
+- 1 heartbeat/polling conserva IDLE senza inventare attività, activity ripristina
+  ACTIVE, chiamate ravvicinate non aggiungono scritture; nessun rinnovo di sessione.
+- 1 aggregazione multi-sessione: connessione e attività devono appartenere alla
+  stessa sessione, nessun duplicato, logout parziale conserva l'icona, ultimo logout
+  la rimuove.1 tentativo di indicare altri user/session ID nel body modifica solo
+  la propria sessione.1 refresh non ripristina l'attività umana.
+- 6 fine sessione inattiva: logout, reset, disable, delete, scadenza assoluta e
+  idle; icona rimossa, metriche coerenti e activity con il vecchio token negata.
+- 1 autenticazione: nessun Bearer/setup/service key non possono usare le API
+  pubbliche di presenza come una sessione ordinaria.
+- 1 migrazione V4→V5 con sessioni esistenti: attività iniziale uguale al login
+  originale, heartbeat precedente non scambiato per attività, default sulle nuove
+  sessioni e migrazione ripetuta idempotente. Anche empty/V1→latest verifica V5.
+- 1 attesa reale31s con soglia idle30s: login ACTIVE, heartbeat dopo la soglia
+  mantiene IDLE visibile senza cambiare attività, activity riporta ACTIVE,
+  logout revoca la sessione e un nuovo login non produce icone duplicate.
+
+Estesi anche i test esistenti di scadenza/heartbeat/polling per coprire activity e
+il nuovo contratto. I casi lunghi di scadenza sessione e soglia120s usano timestamp
+controllati PostgreSQL; la soglia30s e la scadenza JWT60s attendono il tempo reale.
+Nessun frontend/browser, WebSocket o SSE eseguito. Guida in
+[PRESENCE_FRONTEND.md](PRESENCE_FRONTEND.md). Log Maven:
+`/private/tmp/lexo-auth-presence-verify.log`.
+
+Build Docker0.11.0: PASS. Smoke Compose `--retention --rotation --recovery`: PASS,
+progetto isolato `lexo-auth-presence-test`, loopback18081. Le nuove chiamate HTTP
+reali verificano login ACTIVE, heartbeat conserva IDLE, activity ripristina ACTIVE,
+scadenze sessione invariate e rimozione dopo l'ultimo logout. Timestamp di inattività
+controllato solo nel DB di prova. Superati anche tutti gli scenari precedenti:
+bootstrap/setup/login/JWKS, autorizzazione live, body/CORS, retention schedulata,
+riavvio/logout, overlap/ritiro RSA e service key, restore di tutte le tabelle/chiavi,
+outage PostgreSQL503 e recupero senza riavvio Auth, replay refresh.
+Container/network/volume di prova rimossi. Log:
+`/private/tmp/lexo-auth-presence-{build,smoke,cleanup}.log`.
+Python/JSON syntax, Compose config e `git diff --check`: PASS.
+OpenAPI0.11.0 verificata dal contratto.
+CI usa automaticamente lo smoke esteso; esecuzione remota NON_RUN. Performance,
+crash distribuiti, Server/GraphDB e altre verifiche residue NON_RUN; la release v1
+resta incompleta.
+
+## Evidenze del decimo incremento — 0.10.0
 
 Decimo incremento: `mvn clean verify` **PASS**,225 test,0 errori,0 fallimenti,
 0 saltati:61 unitari/contratto,163 AuthIntegrationIT e1 TokenExpiryIT.
@@ -384,7 +443,7 @@ PARZIALE indica che solo una parte del criterio originale è presente/eseguita.
 
 | Criteri | Stato | Evidenza/limite |
 |---|---|---|
-| A01,A02 | PASS locale | Schema completo V1–V4, upgrade, bootstrap ripetibile e senza HTTP |
+| A01,A02 | PASS locale | Schema completo V1–V5, upgrade con sessioni esistenti, bootstrap ripetibile e senza HTTP |
 | A03,A04,A05 | PARZIALE | Quattro ruoli, username case-insensitive/deleted, delete logica; matrice API completa da estendere |
 | A06,A07 | PASS locale | VIEWER negato su users; concorrenti disable, mai zero admin; ultimo admin demote negato |
 | A08,A09 | PARZIALE | Credenziali generiche, aggregati/backoff, lock concorrenti/istanze, quota persistita; restart reale durante attacco/multi-processo ancora da testare |
@@ -401,7 +460,8 @@ PARZIALE indica che solo una parte del criterio originale è presente/eseguita.
 | A31 | PARZIALE | PASS lato Auth: outage PostgreSQL reale503 e recupero senza riavvio Auth; indisponibilità auth/rete e comportamento LexO-server NOT_RUN |
 | A32 | PASS locale | Chiave servizio assente e origine browser rifiutate |
 | A33 | PASS locale lato Auth | Service key valida con Bearer assente/errato/falsificato/setup negata su introspection/check/filter; JWT registrato valido accettato |
-| A34,A35,A36 | PASS locale lato Auth | VIEWER senza URI, due sessioni, tre heartbeat e soglia15s, polling senza aggiornamento, finestra90s e logout ultima sessione; timestamp di fixture controllati |
+| A34,A36 | PASS locale lato Auth | Tutti i ruoli senza URI, più sessioni aggregate, heartbeat/activity con soglia15s, polling senza scritture, ultimo logout rimuove l'icona |
+| A35 | SOSTITUITO dal requisito utente | Dal0.11.0 niente rimozione dopo90s senza heartbeat: IDLE resta visibile fino a scadenza/revoca; fixture e attesa reale31s PASS |
 | A37 | PASS locale | Users/global audit/storico altrui negati ai normali, propria history ammessa; privata RSA esclusa da JWKS |
 | A38 | PASS locale | Versione obsoleta rifiutata senza lost update |
 | A39 | PASS locale lato Auth | Login/refresh/logout: header/cookie/MAC/Fetch Metadata/associazione anonima o sid invalidi negati senza mutazioni; Origin/CORS coperti, Referer fallback valido e logout cookie idempotente |

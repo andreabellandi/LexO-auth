@@ -57,7 +57,7 @@ public class SecurityConfiguration {
                         .requestMatchers(org.springframework.http.HttpMethod.PATCH,"/api/v1/users/*").hasRole("ADMINISTRATOR")
                         .requestMatchers(org.springframework.http.HttpMethod.DELETE,"/api/v1/users/*").hasRole("ADMINISTRATOR")
                         .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/v1/auth/me","/api/v1/resources","/api/v1/presence/online").authenticated()
-                        .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/auth/change-password","/api/v1/auth/logout-all","/api/v1/presence/heartbeat").authenticated()
+                        .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/auth/change-password","/api/v1/auth/logout-all","/api/v1/presence/heartbeat","/api/v1/presence/activity").authenticated()
                         .anyRequest().denyAll())
                 .addFilterBefore(new OncePerRequestFilter() {
                     @Override protected void doFilterInternal(HttpServletRequest req,HttpServletResponse res,FilterChain chain)

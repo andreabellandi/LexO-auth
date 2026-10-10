@@ -1,16 +1,16 @@
-# Stato implementazione — incremento 0.10.0
+# Stato implementazione — incremento 0.11.0
 
 Data: 10 ottobre 2026. Richiesta utente: iniziare il backend; sviluppare solo LexO-auth,
 non modificare LexO-server. Repository nuovo in `/Users/andrea/NetBeansProjects/LexO-auth`.
 
 | Area | Stato | Consegna |
 |---|---|---|
-| Foundation | Implementata | Java21/Boot4.1.1, Maven, Flyway V1–V4, schema, configurazione DB validata prima di pool/migrazioni, CLI admin, Docker/Compose/CI |
+| Foundation | Implementata | Java21/Boot4.1.1, Maven, Flyway V1–V5, schema, configurazione DB validata prima di pool/migrazioni, CLI admin, Docker/Compose/CI |
 | Identità | Funzionante | Argon2id configurabile, throttling persistente/backoff, HMAC di stato indipendente, setup monouso, JWT RS256, JWKS, refresh/replay, sessioni e revoche reali, CSRF; rifiuti claim/header JWT verificati via HTTP |
 | Utenti | Implementata | Quattro ruoli, CRUD, delete logica, password reset, If-Match, serializzazione ultimo admin |
 | Autorizzazione | Verificata lato Auth | Catalogo upsert/deactivate e sync completa atomica con staging/timeout/revisioni; matrice4 ruoli/5 operazioni, grant/revoke, match esatto, ruolo live, ALL, filter batch |
 | Sessioni amministrative | Implementate | Lista paginata, revoca una/all atomica e idempotente, diagnostica jti revocati con cursor |
-| Presenza | Implementata e verificata lato Auth | Heartbeat per sid con soglia15s, online globale distinto/finestra90s, polling senza aggiornamenti e logout dell'ultima sessione; fixture temporali controllate |
+| Presenza | Estensione globale implementata | Nome e stato ACTIVE/IDLE per tutti i ruoli e senza risorse; inattivi visibili fino all'ultima sessione valida, heartbeat distinto dall'attività, aggregazione multi-sessione, polling senza scritture; guida frontend e migrazione V5 |
 | Audit | Backend implementato | Ingest batch atomico/idempotente, canonico e sanificato; history propria/globale con cursor e READ live su tutte le root; eventi amministrativi atomici, before/after profili e rifiuti HTTP sanitizzati inclusi body anticipati, CORS e firewall |
 | Retention | Implementata | Job configurabile e serializzato fra istanze; batch, log aggregati dopo commit, audit/sicurezza/ledger/sessioni/contatori; refresh conservati finché la sessione può essere usata |
 | Metriche | Implementate | Counter richiesti lato auth, gauge live sessioni/online, conteggio dopo commit e nessuna label identificativa |
@@ -29,7 +29,8 @@ non modificare LexO-server. Repository nuovo in `/Users/andrea/NetBeansProjects/
 - Completare la matrice HTTP di amministrazione utenti, guasti di rete
   e limiti sotto carico; body/CORS/firewall e outage PostgreSQL locale sono coperti.
   Access expiry/refresh reali e logout-all/reset/disable via HTTP ora verificati.
-  Scadenze idle/assolute e sequenza presenza verificate con timestamp di fixture;
+  Scadenze idle/assolute verificate con timestamp di fixture; presenza verificata
+  anche con attesa reale della soglia di inattività configurata a30s;
   CSRF di login/refresh/logout coperto, senza eseguire un frontend reale.
   A15, A23–A30 e A33 verificati su API Auth; enforcement Server resta fuori perimetro.
 - Export/anonimizzazione secondo policy privacy, cifratura/storage/promozione
@@ -168,6 +169,28 @@ Asserzioni array JSON corrette dopo i primi29
 fallimenti dei test, poi verifica mirata e suite completa PASS.
 Esiti e limiti in [TEST_REPORT.md](TEST_REPORT.md). CI remota NON_RUN;
 LexO-server invariato, piano dello storico opzionale ancora fuori implementazione.
+
+## Undicesimo incremento — 0.11.0
+
+Precedente commit: `a47adeb`. Requisito utente aggiunto il10 ottobre: icone globali
+degli utenti loggati, trasparenti quando inattivi, senza associazione a risorse.
+Nuovo POST `/api/v1/presence/activity`; GET online include displayName e status,
+conservando gli inattivi fino a revoca/scadenza dell'ultima sessione. Heartbeat
+non simula attività umana; aggregazione ACTIVE solo se una stessa sessione ha
+entrambi i segnali recenti. Soglia idle configurabile default120s (30–86400),
+Flyway V5 per attività; auth_online_users conta anche gli inattivi loggati.
+Il vecchio criterio A35 di rimozione dopo90s è sostituito dal nuovo requisito.
+Frontend da collegare alle API secondo [PRESENCE_FRONTEND.md](PRESENCE_FRONTEND.md).
+
+Aggiunti21 test: **246 test superati** (65 unitari/contratto,181 integrazione
+PostgreSQL18.6), compresi upgrade V4→V5 con sessioni esistenti, quattro ruoli senza
+grant, sessioni multiple, logout/reset/disabilitazione/delete/scadenze, nessun
+rinnovo delle sessioni e attesa reale31s per il passaggio ACTIVE→IDLE.
+Build Docker e smoke completo retention/rotation/recovery PASS, compresa la
+sequenza presenza ACTIVE→IDLE→ACTIVE e ultimo logout via HTTP reale.
+Container/network/volume di prova rimossi; CI remota NON_RUN.
+Verifiche e limiti sono riportati in [TEST_REPORT.md](TEST_REPORT.md).
+LexO-server invariato; nessun frontend realizzato né presenza per risorsa.
 
 **LexO-auth completo: NO. Adattamento LexO-server completo: NO (fuori perimetro).
 Integrazione end-to-end verificata: NO.** L'incremento è verificato nel solo backend

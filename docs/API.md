@@ -1,4 +1,4 @@
-# API dell'incremento 0.10.0
+# API dell'incremento 0.11.0
 
 Base `/api/v1`, Bearer per endpoint protetti, no-store, errori problem+json con code/requestId.
 OpenAPI 3.1 statica in `openapi.json` comprende solo gli endpoint effettivamente presenti.
@@ -29,7 +29,15 @@ null consentito per displayName/email. DELETE logica, non autocancellazione admi
 POST /users/{id}/resources e /resources/removals: body {"uris":[...]}, max100, idempotenti.
 POST /users/{id}/password-reset: temporaryPassword, revoca tutte le sessioni.
 GET /users/{id}/resources consentito al proprietario o admin. /auth/me restituisce profilo live.
-Heartbeat ogni30s, scrittura al massimo ogni15s per sessione; online globale entro90s.
+Presenza globale per tutti i ruoli, indipendente dai grant URI: GET /presence/online
+restituisce asOf/count/users, ogni persona con userId/username/displayName/status.
+ACTIVE indica una sessione con heartbeat e attività recenti; IDLE rimane visibile
+finché esiste una sessione valida. POST /presence/heartbeat ogni30s aggiorna solo
+la connessione; il nuovo POST /presence/activity segnala interazioni umane.
+Entrambi senza body, risposta204, scritture accorpate ogni15s; polling/heartbeat/
+activity non estendono la sessione. Inattività default120s configurabile; heartbeat
+default90s. Logout dell'ultima sessione elimina l'utente dal prossimo snapshot.
+[Guida frontend, contratto e compatibilità](PRESENCE_FRONTEND.md).
 
 Limiti body: pubblico32KiB, authorization/check16KiB, audit ingest1MiB, catalogo/sync-batch
 e authorization/filter4MiB. Valgono anche per trasferimenti senza Content-Length.
@@ -46,6 +54,7 @@ Servizi aggiunti:
 
 | Metodo | Percorso | Uso |
 |---|---|---|
+| POST | /presence/activity | Tutti i ruoli, segnala attività nella propria sessione |
 | GET | /users/{id}/sessions | Admin, lista paginata dei metadati sessione |
 | POST | /users/{id}/sessions/revoke | Admin, sessionId oppure all=true e reason |
 | GET | /users/{id}/history | Proprio storico o admin |

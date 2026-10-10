@@ -135,7 +135,7 @@ def main():
     if not history["items"]:
         raise RuntimeError("Administrative audit missing")
     print("PASS presence, profile version and audit history", flush=True)
-    live_authorization(public, internal, jar, token)
+    live_authorization(public, internal, jar, token, command, environment)
     # Direct backend request: the proxy has its own body cap. Chunked framing must
     # be checked before parsing/mutation even without a declared Content-Length.
     body_request = "body-smoke-" + str(uuid.uuid4())
@@ -199,7 +199,7 @@ def main():
     print("COMPOSE SMOKE PASSED (LexO-auth only; PostgreSQL18)", flush=True)
 
 
-def live_authorization(public, internal, jar, admin_token):
+def live_authorization(public, internal, jar, admin_token, command, environment):
     saved_cookies = list(jar)
     first, second = "urn:lexo:compose-smoke", "urn:lexo:compose-smoke-second"
     temporary = "Temporary authorization smoke " + secrets.token_urlsafe(24)
@@ -215,6 +215,7 @@ def live_authorization(public, internal, jar, admin_token):
         csrf = public("/api/v1/auth/csrf")["csrfToken"]
         login = public("/api/v1/auth/login", "POST", {"username": "smoke.editor", "password": password}, csrf=csrf)
         token, csrf = login["accessToken"], login["csrfToken"]
+        global_presence(public, command, environment, token, editor["id"])
 
         def decision(operation, roots, expected):
             result = internal("/api/v1/internal/authorization/check", {"operation": operation, "resourceUris": roots}, token)
@@ -241,11 +242,40 @@ def live_authorization(public, internal, jar, admin_token):
             raise RuntimeError("Filter/introspection did not reflect live grants and role")
         public("/api/v1/auth/logout", "POST", token=token, csrf=csrf, expected=204)
         internal("/api/v1/internal/tokens/introspect", token=token, expected=401)
+        if any(person["userId"] == editor["id"] for person in public("/api/v1/presence/online", token=admin_token)["users"]):
+            raise RuntimeError("Logout must remove the last session's global icon")
         print("PASS real HTTP: ALL roots, idempotent grants, live role/revocation/filter with the same JWT", flush=True)
     finally:
         jar.clear()
         for cookie in saved_cookies:
             jar.set_cookie(cookie)
+
+
+def global_presence(public, command, environment, token, user_id):
+    user_id = str(uuid.UUID(user_id))
+    psql = ["exec", "-T", "postgres", "psql", "--username=" + environment["DB_USERNAME"],
+            "--dbname=" + environment["DB_NAME"], "-v", "ON_ERROR_STOP=1", "-At"]
+
+    def person():
+        entries = [p for p in public("/api/v1/presence/online", token=token)["users"] if p["userId"] == user_id]
+        if len(entries) != 1 or set(entries[0]) != {"userId", "username", "displayName", "status"}:
+            raise RuntimeError("Global presence must expose one icon entry without private fields")
+        return entries[0]
+
+    if person()["status"] != "ACTIVE":
+        raise RuntimeError("Ordinary login must appear ACTIVE")
+    before = command(psql, f"SELECT last_refresh_at,absolute_expires_at FROM sessions WHERE user_id='{user_id}';")
+    command(psql, f"UPDATE sessions SET last_activity_at=now()-interval '2 days' WHERE user_id='{user_id}';")
+    public("/api/v1/presence/heartbeat", "POST", token=token, expected=204)
+    if person()["status"] != "IDLE":
+        raise RuntimeError("Heartbeat must keep the idle icon visible without resetting activity")
+    public("/api/v1/presence/activity", "POST", token=token, expected=204)
+    if person()["status"] != "ACTIVE":
+        raise RuntimeError("Human interaction must restore ACTIVE presence")
+    after = command(psql, f"SELECT last_refresh_at,absolute_expires_at FROM sessions WHERE user_id='{user_id}';")
+    if before != after:
+        raise RuntimeError("Presence updates must not extend session expiry")
+    print("PASS real HTTP global presence: login ACTIVE, heartbeat preserves IDLE, activity restores ACTIVE", flush=True)
 
 
 def startup_validation(compose, root):

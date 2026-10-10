@@ -2,12 +2,18 @@
 
 Backend indipendente Java 21 / Spring Boot 4.1.1, PostgreSQL 18 e Flyway.
 Implementazione avviata dalla specifica tecnica v1.1 del 9 ottobre 2026.
-Incremento 0.10.0: non modifica LexO-server e non costituisce la release v1 completa.
+Incremento 0.11.0: non modifica LexO-server e non costituisce la release v1 completa.
 
 Disponibili: bootstrap CLI senza account predefiniti, Argon2id, primo cambio password,
 JWT RS256/RSA 3072/JWKS, ledger dei token, refresh rotanti con rilevamento replay,
 logout e logout-all, gestione utenti con controllo versione e ultimo admin,
 catalogo e grant URI esatti, introspezione e autorizzazione live in batch, presenza.
+
+Presenza globale: tutti gli utenti con sessioni valide, nome e stato ACTIVE/IDLE,
+indipendentemente dalle risorse. Heartbeat e attività sono distinti; gli inattivi
+rimangono visibili e logout dell'ultima sessione li rimuove.
+[Guida per le icone del frontend](docs/PRESENCE_FRONTEND.md).
+
 Audit amministrativi scritti nella transazione delle modifiche. Disponibili anche revoca
 amministrativa delle sessioni, lista JWT revocati, sync completa del catalogo con staging,
 ingestione audit RDF idempotente/atomica e storico personale/globale con redazione live.

@@ -17,6 +17,16 @@ import tools.jackson.databind.ObjectMapper;
 import static org.assertj.core.api.Assertions.*;
 
 class OpenApiContractTest {
+    @Test void globalPresenceContractDocumentsActivityAndIconStatusWithoutPrivateFields() throws Exception {
+        var spec=new ObjectMapper().readTree(Files.readString(Path.of("docs/openapi.json")));
+        var person=spec.get("components").get("schemas").get("PresencePerson");
+        Set<String> fields=new HashSet<>();person.get("properties").properties().forEach(entry->fields.add(entry.getKey()));
+        assertThat(fields).containsExactlyInAnyOrder("userId","username","displayName","status");
+        assertThat(person.get("properties").get("status").get("enum").toString()).isEqualTo("[\"ACTIVE\",\"IDLE\"]");
+        assertThat(spec.get("paths").get("/api/v1/presence/activity").get("post").has("requestBody")).isFalse();
+        assertThat(spec.get("paths").get("/api/v1/presence/online").get("get").get("responses").get("200")
+                .get("content").get("application/json").get("schema").get("$ref").asText()).isEqualTo("#/components/schemas/PresenceSnapshot");
+    }
     @Test void allImplementedEndpointsAreDocumentedAndNoPendingEndpointAdvertised() throws Exception {
         var spec=new ObjectMapper().readTree(Files.readString(Path.of("docs/openapi.json")));
         assertThat(spec.get("openapi").asText()).isEqualTo("3.1.0"); Set<String> implemented=new HashSet<>();

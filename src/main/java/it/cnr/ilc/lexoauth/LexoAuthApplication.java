@@ -6,7 +6,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 
 @SpringBootApplication(exclude=org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration.class)
-@EnableConfigurationProperties({AuthProperties.class,it.cnr.ilc.lexoauth.config.OperationsProperties.class,it.cnr.ilc.lexoauth.config.SecurityProperties.class,it.cnr.ilc.lexoauth.config.RetentionProperties.class,it.cnr.ilc.lexoauth.config.DatabaseProperties.class})
+@EnableConfigurationProperties({AuthProperties.class,it.cnr.ilc.lexoauth.config.OperationsProperties.class,it.cnr.ilc.lexoauth.config.SecurityProperties.class,it.cnr.ilc.lexoauth.config.RetentionProperties.class,it.cnr.ilc.lexoauth.config.DatabaseProperties.class,it.cnr.ilc.lexoauth.config.PresenceProperties.class})
 @org.springframework.scheduling.annotation.EnableScheduling
 public class LexoAuthApplication {
     public static void main(String[] args) {

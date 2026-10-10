@@ -58,6 +58,7 @@ class AuthIntegrationIT {
     @Autowired it.cnr.ilc.lexoauth.security.Secrets secrets;
     @Autowired it.cnr.ilc.lexoauth.config.SecurityProperties securitySettings;
     @Autowired it.cnr.ilc.lexoauth.config.AuthProperties authSettings;
+    @Autowired it.cnr.ilc.lexoauth.config.PresenceProperties presenceSettings;
     @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
     @Autowired it.cnr.ilc.lexoauth.operations.RetentionService retention;
     LiveIdentity.Principal admin;
@@ -483,10 +484,10 @@ class AuthIntegrationIT {
         // Age only the session fixture: the JWT and refresh credential themselves remain unexpired.
         assertThat(tokens.verify(login.accessToken(),false).sid()).isEqualTo(login.sessionId());
         assertThat(db.queryForObject("SELECT expires_at>now() FROM refresh_tokens WHERE token_hash=?",Boolean.class,secrets.hash(login.refresh()))).isTrue();
-        var before=db.queryForMap("SELECT absolute_expires_at,last_refresh_at,last_seen_at FROM sessions WHERE id=?",login.sessionId());
+        var before=db.queryForMap("SELECT absolute_expires_at,last_refresh_at,last_seen_at,last_activity_at FROM sessions WHERE id=?",login.sessionId());
         long accessBefore=rows("access_tokens"),refreshBefore=rows("refresh_tokens");
-        for(String path:List.of("/api/v1/auth/me","/api/v1/presence/heartbeat")) {
-            var request=path.endsWith("heartbeat")?post(path):get(path);
+        for(String path:List.of("/api/v1/auth/me","/api/v1/presence/heartbeat","/api/v1/presence/activity")) {
+            var request=path.endsWith("me")?get(path):post(path);
             mvc.perform(request.header("Authorization","Bearer "+login.accessToken()))
                     .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("SESSION_REVOKED"));
         }
@@ -502,7 +503,7 @@ class AuthIntegrationIT {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.count").value(1)).andExpect(jsonPath("$.users[0].username").value("admin.one"));
         assertThat(metrics.find("auth_active_sessions").gauge().value()).isEqualTo(1);
         assertThat(metrics.find("auth_online_users").gauge().value()).isEqualTo(1);
-        assertThat(db.queryForMap("SELECT absolute_expires_at,last_refresh_at,last_seen_at FROM sessions WHERE id=?",login.sessionId())).isEqualTo(before);
+        assertThat(db.queryForMap("SELECT absolute_expires_at,last_refresh_at,last_seen_at,last_activity_at FROM sessions WHERE id=?",login.sessionId())).isEqualTo(before);
         assertThat(rows("access_tokens")).isEqualTo(accessBefore);assertThat(rows("refresh_tokens")).isEqualTo(refreshBefore);
         assertThat(db.queryForObject("SELECT used_at FROM refresh_tokens WHERE token_hash=?",Timestamp.class,secrets.hash(login.refresh()))).isNull();
     }
@@ -520,7 +521,7 @@ class AuthIntegrationIT {
     @Test void successiveHttpRefreshesAdvanceIdleTimeWithoutExtendingAbsoluteExpiryOrPresence() throws Exception {
         create("bounded.editor",Role.EDITOR,List.of());var login=ordinary("bounded.editor");
         db.update("UPDATE sessions SET absolute_expires_at=now()+interval '2 minutes',last_refresh_at=now()-interval '1 minute',last_seen_at=now()-interval '30 seconds' WHERE id=?",login.sessionId());
-        var before=db.queryForMap("SELECT absolute_expires_at,last_refresh_at,last_seen_at FROM sessions WHERE id=?",login.sessionId());
+        var before=db.queryForMap("SELECT absolute_expires_at,last_refresh_at,last_seen_at,last_activity_at FROM sessions WHERE id=?",login.sessionId());
         var family=db.queryForObject("SELECT family_id FROM refresh_tokens WHERE token_hash=?",UUID.class,secrets.hash(login.refresh()));
         String refresh=login.refresh();UUID previousJti=tokens.verify(login.accessToken(),false).jti();
         Timestamp lastRefresh=(Timestamp)before.get("last_refresh_at");
@@ -536,7 +537,7 @@ class AuthIntegrationIT {
             assertThat(replacement.get("family_id")).isEqualTo(family);assertThat(replacement.get("expires_at")).isEqualTo(before.get("absolute_expires_at"));
             assertThat(db.queryForObject("SELECT replaced_by FROM refresh_tokens WHERE token_hash=?",UUID.class,oldHash)).isEqualTo(replacement.get("id"));
             assertThat(db.queryForObject("SELECT used_at FROM refresh_tokens WHERE token_hash=?",Timestamp.class,oldHash)).isNotNull();
-            var after=db.queryForMap("SELECT absolute_expires_at,last_refresh_at,last_seen_at FROM sessions WHERE id=?",login.sessionId());
+            var after=db.queryForMap("SELECT absolute_expires_at,last_refresh_at,last_seen_at,last_activity_at FROM sessions WHERE id=?",login.sessionId());
             assertThat(after.get("absolute_expires_at")).isEqualTo(before.get("absolute_expires_at"));assertThat(after.get("last_seen_at")).isEqualTo(before.get("last_seen_at"));
             assertThat((Timestamp)after.get("last_refresh_at")).isAfter(lastRefresh);lastRefresh=(Timestamp)after.get("last_refresh_at");
         }
@@ -560,7 +561,8 @@ class AuthIntegrationIT {
         var online=mvc.perform(get("/api/v1/presence/online").header("Authorization","Bearer "+one.accessToken()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.count").value(2)).andReturn().getResponse();
         var viewer=json.readTree(online.getContentAsString()).get("users").get(1);
-        assertThat(viewer.get("username").asText()).isEqualTo("online.viewer");assertThat(viewer.size()).isEqualTo(2);
+        assertThat(viewer.get("username").asText()).isEqualTo("online.viewer");assertThat(viewer.size()).isEqualTo(4);
+        assertThat(viewer.get("displayName").asText()).isEqualTo("online.viewer");assertThat(viewer.get("status").asText()).isEqualTo("ACTIVE");
         assertThat(viewer.has("userId")).isTrue();
         mvc.perform(post("/api/v1/auth/logout").header("Authorization","Bearer "+one.accessToken())).andExpect(status().isNoContent());
         mvc.perform(get("/api/v1/presence/online").header("Authorization","Bearer "+two.accessToken())).andExpect(status().isOk()).andExpect(jsonPath("$.count").value(2));
@@ -570,16 +572,17 @@ class AuthIntegrationIT {
         mvc.perform(get("/api/v1/presence/online").header("Authorization","Bearer "+adminToken()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.count").value(1));
     }
-    @Test void A35_onlinePollingDoesNotRestoreAStaleHeartbeatButAnAuthenticatedHeartbeatDoes() throws Exception {
+    @Test void idleUserRemainsVisibleAndPollingDoesNotRestoreAStaleHeartbeat() throws Exception {
         create("stale.viewer",Role.VIEWER,List.of());var login=ordinary("stale.viewer");
         db.update("UPDATE sessions SET last_seen_at=now()-interval '91 seconds' WHERE id=?",login.sessionId());
         Timestamp before=db.queryForObject("SELECT last_seen_at FROM sessions WHERE id=?",Timestamp.class,login.sessionId());
         for(int i=0;i<2;i++) mvc.perform(get("/api/v1/presence/online").header("Authorization","Bearer "+login.accessToken()))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.count").value(1)).andExpect(jsonPath("$.users[0].username").value("admin.one"));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.count").value(2)).andExpect(jsonPath("$.users[1].username").value("stale.viewer"))
+                .andExpect(jsonPath("$.users[1].status").value("IDLE"));
         assertThat(db.queryForObject("SELECT last_seen_at FROM sessions WHERE id=?",Timestamp.class,login.sessionId())).isEqualTo(before);
         mvc.perform(post("/api/v1/presence/heartbeat").header("Authorization","Bearer "+login.accessToken())).andExpect(status().isNoContent());
         mvc.perform(get("/api/v1/presence/online").header("Authorization","Bearer "+login.accessToken()))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.count").value(2));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.count").value(2)).andExpect(jsonPath("$.users[1].status").value("ACTIVE"));
     }
     @Test void cookieLogoutWithRefererFallbackIsIdempotentAndClearsRefreshCookie() throws Exception {
         var user=create("logout.viewer",Role.VIEWER,List.of());var login=ordinary("logout.viewer");String csrf=sessionCsrf(login.refresh());
@@ -589,6 +592,110 @@ class AuthIntegrationIT {
         mvc.perform(get("/api/v1/auth/me").header("Authorization","Bearer "+login.accessToken())).andExpect(status().isUnauthorized());
         assertThat(db.queryForObject("SELECT count(*) FROM audit_events WHERE actor_user_id=? AND event_type='LOGOUT'",Long.class,user.id())).isEqualTo(1);
         assertThat(db.queryForObject("SELECT revoked_at IS NOT NULL FROM refresh_tokens WHERE token_hash=?",Boolean.class,secrets.hash(login.refresh()))).isTrue();
+    }
+    private String presenceStatus(String bearer,UUID user) throws Exception {
+        var response=mvc.perform(get("/api/v1/presence/online").header("Authorization","Bearer "+bearer))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store")).andReturn().getResponse();
+        for(var person:json.readTree(response.getContentAsString()).get("users"))
+            if(person.get("userId").asText().equals(user.toString())) return person.get("status").asText();
+        return "ABSENT";
+    }
+    private void idleActivity(UUID sid) {
+        db.update("UPDATE sessions SET last_activity_at=now()-(? * interval '1 second') WHERE id=?",presenceSettings.idleAfterSeconds()+1,sid);
+    }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(Role.class)
+    void globalPresenceIncludesEveryRoleWithoutGrantsAndExposesOnlyIconFields(Role role) throws Exception {
+        var user=create("presence.user",role,List.of());users.patch(admin,user.id(),user.version(),Map.of("displayName","Visible collaborator","email","private@example.org"),"presence-test");
+        var login=ordinary(user.username());
+        mvc.perform(get("/api/v1/presence/online").header("Authorization","Bearer "+login.accessToken()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.count").value(2)).andExpect(jsonPath("$.asOf").isString())
+                .andExpect(jsonPath("$.users[1].username").value(user.username())).andExpect(jsonPath("$.users[1].displayName").value("Visible collaborator"))
+                .andExpect(jsonPath("$.users[1].status").value("ACTIVE"));
+        var response=mvc.perform(get("/api/v1/presence/online").header("Authorization","Bearer "+login.accessToken()))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        for(var person:json.readTree(response.getContentAsString()).get("users")) {
+            Set<String> fields=new HashSet<>();person.properties().forEach(entry->fields.add(entry.getKey()));
+            assertThat(fields).containsExactlyInAnyOrder("userId","username","displayName","status");
+        }
+        assertThat(repository.resources(user.id(),false)).isEmpty();
+    }
+    @Test void heartbeatAndPollingKeepIdleIconVisibleWithoutClaimingHumanActivity() throws Exception {
+        var user=create("idle.viewer",Role.VIEWER,List.of());var login=ordinary(user.username());idleActivity(login.sessionId());
+        db.update("UPDATE sessions SET last_seen_at=now()-interval '16 seconds' WHERE id=?",login.sessionId());
+        var before=db.queryForMap("SELECT last_activity_at,last_refresh_at,absolute_expires_at FROM sessions WHERE id=?",login.sessionId());
+        assertThat(presenceStatus(login.accessToken(),user.id())).isEqualTo("IDLE");
+        mvc.perform(post("/api/v1/presence/heartbeat").header("Authorization","Bearer "+login.accessToken())).andExpect(status().isNoContent());
+        for(int i=0;i<2;i++) assertThat(presenceStatus(login.accessToken(),user.id())).isEqualTo("IDLE");
+        assertThat(db.queryForMap("SELECT last_activity_at,last_refresh_at,absolute_expires_at FROM sessions WHERE id=?",login.sessionId())).isEqualTo(before);
+        assertThat(metrics.find("auth_online_users").gauge().value()).isEqualTo(2);
+        mvc.perform(post("/api/v1/presence/activity").header("Authorization","Bearer "+login.accessToken())).andExpect(status().isNoContent());
+        assertThat(presenceStatus(login.accessToken(),user.id())).isEqualTo("ACTIVE");
+        var after=db.queryForMap("SELECT last_activity_at,last_seen_at,last_refresh_at,absolute_expires_at FROM sessions WHERE id=?",login.sessionId());
+        assertThat(after.get("last_refresh_at")).isEqualTo(before.get("last_refresh_at"));assertThat(after.get("absolute_expires_at")).isEqualTo(before.get("absolute_expires_at"));
+        assertThat((Timestamp)after.get("last_activity_at")).isAfter((Timestamp)before.get("last_activity_at"));
+        mvc.perform(post("/api/v1/presence/activity").header("Authorization","Bearer "+login.accessToken())).andExpect(status().isNoContent());
+        assertThat(db.queryForMap("SELECT last_activity_at,last_seen_at,last_refresh_at,absolute_expires_at FROM sessions WHERE id=?",login.sessionId())).isEqualTo(after);
+    }
+    @Test void presenceSignalsMustBelongToTheSameSessionAndAggregateWithoutDuplicates() throws Exception {
+        var user=create("multi.viewer",Role.VIEWER,List.of());var first=ordinary(user.username());var second=auth.login(user.username(),NEXT,"127.0.0.2","test");
+        idleActivity(first.sessionId());db.update("UPDATE sessions SET last_seen_at=now()-(? * interval '1 second') WHERE id=?",authSettings.presenceOnlineWindowSeconds()+1,second.sessionId());
+        assertThat(presenceStatus(first.accessToken(),user.id())).isEqualTo("IDLE");
+        mvc.perform(post("/api/v1/presence/activity").header("Authorization","Bearer "+first.accessToken())).andExpect(status().isNoContent());
+        assertThat(presenceStatus(second.accessToken(),user.id())).isEqualTo("ACTIVE");
+        mvc.perform(get("/api/v1/presence/online").header("Authorization","Bearer "+second.accessToken())).andExpect(status().isOk()).andExpect(jsonPath("$.count").value(2));
+        mvc.perform(post("/api/v1/auth/logout").header("Authorization","Bearer "+first.accessToken())).andExpect(status().isNoContent());
+        assertThat(presenceStatus(second.accessToken(),user.id())).isEqualTo("IDLE");
+        mvc.perform(post("/api/v1/auth/logout").header("Authorization","Bearer "+second.accessToken())).andExpect(status().isNoContent());
+        assertThat(presenceStatus(adminToken(),user.id())).isEqualTo("ABSENT");
+    }
+    @Test void activityCannotUpdateAnotherUserOrAnotherSessionViaRequestBody() throws Exception {
+        var user=create("scoped.viewer",Role.VIEWER,List.of());var first=ordinary(user.username());var second=auth.login(user.username(),NEXT,"127.0.0.2","test");
+        idleActivity(first.sessionId());idleActivity(second.sessionId());
+        var other=db.queryForMap("SELECT last_activity_at,last_seen_at FROM sessions WHERE id=?",second.sessionId());
+        var administrator=db.queryForMap("SELECT last_activity_at,last_seen_at FROM sessions WHERE id=?",admin.claims().sid());
+        mvc.perform(post("/api/v1/presence/activity").header("Authorization","Bearer "+first.accessToken()).contentType("application/json")
+                .content(json.writeValueAsString(Map.of("userId",admin.user().id(),"sessionId",second.sessionId())))).andExpect(status().isNoContent());
+        assertThat(db.queryForMap("SELECT last_activity_at,last_seen_at FROM sessions WHERE id=?",second.sessionId())).isEqualTo(other);
+        assertThat(db.queryForMap("SELECT last_activity_at,last_seen_at FROM sessions WHERE id=?",admin.claims().sid())).isEqualTo(administrator);
+        assertThat(presenceStatus(first.accessToken(),user.id())).isEqualTo("ACTIVE");
+    }
+    @Test void refreshDoesNotRestoreAnIdleUserToActive() throws Exception {
+        var user=create("refresh.viewer",Role.VIEWER,List.of());var login=ordinary(user.username());idleActivity(login.sessionId());
+        Timestamp before=db.queryForObject("SELECT last_activity_at FROM sessions WHERE id=?",Timestamp.class,login.sessionId());
+        var renewed=auth.refresh(login.refresh(),"presence-test");
+        assertThat(presenceStatus(renewed.accessToken(),user.id())).isEqualTo("IDLE");
+        assertThat(db.queryForObject("SELECT last_activity_at FROM sessions WHERE id=?",Timestamp.class,login.sessionId())).isEqualTo(before);
+    }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"logout","reset","disable","delete","absolute","idle"})
+    void idleIconsDisappearOnlyWhenTheLastValidSessionEnds(String action) throws Exception {
+        var user=create("removed.viewer",Role.VIEWER,List.of());var login=ordinary(user.username());idleActivity(login.sessionId());
+        assertThat(presenceStatus(adminToken(),user.id())).isEqualTo("IDLE");
+        switch(action) {
+            case "logout" -> mvc.perform(post("/api/v1/auth/logout").header("Authorization","Bearer "+login.accessToken())).andExpect(status().isNoContent());
+            case "reset" -> mvc.perform(post("/api/v1/users/"+user.id()+"/password-reset").header("Authorization","Bearer "+adminToken())
+                    .contentType("application/json").content(json.writeValueAsString(Map.of("temporaryPassword",TEMP)))).andExpect(status().isNoContent());
+            case "disable" -> mvc.perform(patch("/api/v1/users/"+user.id()).header("Authorization","Bearer "+adminToken())
+                    .header("If-Match","\""+users.view(user.id()).version()+"\"").contentType("application/json").content("{\"state\":\"DISABLED\"}" )).andExpect(status().isOk());
+            case "delete" -> mvc.perform(delete("/api/v1/users/"+user.id()).header("Authorization","Bearer "+adminToken())).andExpect(status().isNoContent());
+            case "absolute" -> db.update("UPDATE sessions SET absolute_expires_at=now() WHERE id=?",login.sessionId());
+            case "idle" -> db.update("UPDATE sessions SET last_refresh_at=now()-(? * interval '1 second') WHERE id=?",authSettings.refreshIdleTtlSeconds(),login.sessionId());
+        }
+        assertThat(presenceStatus(adminToken(),user.id())).isEqualTo("ABSENT");
+        assertThat(metrics.find("auth_online_users").gauge().value()).isEqualTo(1);
+        mvc.perform(post("/api/v1/presence/activity").header("Authorization","Bearer "+login.accessToken())).andExpect(status().isUnauthorized());
+    }
+    @Test void activityAndPresenceRequireOrdinaryUserBearerIncludingForViewer() throws Exception {
+        create("setup.viewer",Role.VIEWER,List.of());var setup=auth.login("setup.viewer",TEMP,"127.0.0.1","test");
+        for(String path:List.of("/api/v1/presence/activity","/api/v1/presence/online")) {
+            var request=path.endsWith("online")?get(path):post(path);
+            mvc.perform(request).andExpect(status().isUnauthorized());
+            request=path.endsWith("online")?get(path):post(path);
+            mvc.perform(request.header("Authorization","Bearer "+setup.passwordChangeToken())).andExpect(status().isUnauthorized());
+            request=path.endsWith("online")?get(path):post(path);
+            mvc.perform(request.header("X-LexO-Service-Key",Files.readString(TestKeys.SERVICE))).andExpect(status().isForbidden());
+        }
     }
     @Test void bootstrapCanStartWithoutHttpServer() {
         var values=new HashMap<String,Object>();
@@ -925,8 +1032,25 @@ class AuthIntegrationIT {
                 assertThat(db.queryForObject("SELECT count(*) FROM "+schema+".request_limits",Integer.class)).isZero();
                 assertThat(db.queryForObject("SELECT count(*) FROM "+schema+".flyway_schema_history WHERE success AND version='3'",Integer.class)).isEqualTo(1);
                 assertThat(db.queryForObject("SELECT count(*) FROM "+schema+".flyway_schema_history WHERE success AND version='4'",Integer.class)).isEqualTo(1);
+                assertThat(db.queryForObject("SELECT count(*) FROM "+schema+".flyway_schema_history WHERE success AND version='5'",Integer.class)).isEqualTo(1);
             } finally { configuration.target(org.flywaydb.core.api.MigrationVersion.LATEST).load().clean(); }
         }
+    }
+    @Test void presenceMigrationUpgradesExistingSessionsWithoutInventingRecentHumanActivity() {
+        String schema="presence_migration_"+UUID.randomUUID().toString().replace("-","");
+        var config=org.flywaydb.core.Flyway.configure().dataSource(db.getDataSource()).schemas(schema).defaultSchema(schema).cleanDisabled(false);
+        UUID user=UUID.randomUUID(),sid=UUID.randomUUID();
+        try {
+            config.target(org.flywaydb.core.api.MigrationVersion.fromVersion("4")).load().migrate();
+            db.update("INSERT INTO "+schema+".users(id,username,password_hash,role,state) VALUES(?,?,'migration-fixture','VIEWER','ACTIVE')",user,"migration.viewer");
+            db.update("INSERT INTO "+schema+".sessions(id,user_id,created_at,absolute_expires_at,last_seen_at) VALUES(?,?,now()-interval '10 minutes',now()+interval '1 day',now())",sid,user);
+            config.target(org.flywaydb.core.api.MigrationVersion.LATEST).load().migrate();
+            var row=db.queryForMap("SELECT last_activity_at,created_at,last_seen_at FROM "+schema+".sessions WHERE id=?",sid);
+            assertThat(row.get("last_activity_at")).isEqualTo(row.get("created_at"));assertThat(row.get("last_activity_at")).isNotEqualTo(row.get("last_seen_at"));
+            UUID next=UUID.randomUUID();db.update("INSERT INTO "+schema+".sessions(id,user_id,absolute_expires_at) VALUES(?,?,now()+interval '1 day')",next,user);
+            assertThat(db.queryForObject("SELECT last_activity_at=created_at FROM "+schema+".sessions WHERE id=?",Boolean.class,next)).isTrue();
+            assertThat(config.load().migrate().migrationsExecuted).isZero();
+        } finally { config.load().clean(); }
     }
     @Test void sessionReasonCannotPersistAnOpaqueCredential() {
         var user=create("safe.reason",Role.VIEWER,List.of());var login=ordinary(user.username());

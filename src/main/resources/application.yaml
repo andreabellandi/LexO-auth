@@ -70,6 +70,8 @@ lexo:
   refresh-absolute-ttl-seconds: ${REFRESH_ABSOLUTE_TTL_SECONDS:604800}
   refresh-idle-ttl-seconds: ${REFRESH_IDLE_TTL_SECONDS:43200}
   presence-online-window-seconds: ${PRESENCE_ONLINE_WINDOW_SECONDS:90}
+  presence:
+    idle-after-seconds: ${PRESENCE_IDLE_AFTER_SECONDS:120}
 management:
   endpoints:
     web:

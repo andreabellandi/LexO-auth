@@ -15,7 +15,7 @@ public class AuthMetrics {
         this.meters=meters;
         for(String name:new String[]{"auth_login_success","auth_login_failure","auth_introspection","auth_authorization_denied","auth_revocation"}) meters.counter(name);
         Gauge.builder("auth_active_sessions",db,d->count(d,"SELECT count(*) FROM sessions s JOIN users u ON u.id=s.user_id WHERE u.state='ACTIVE' AND NOT u.must_change_password AND s.revoked_at IS NULL AND s.absolute_expires_at>now() AND s.last_refresh_at>now()-(? * interval '1 second')",properties.refreshIdleTtlSeconds())).register(meters);
-        Gauge.builder("auth_online_users",db,d->count(d,"SELECT count(DISTINCT u.id) FROM sessions s JOIN users u ON u.id=s.user_id WHERE u.state='ACTIVE' AND NOT u.must_change_password AND s.revoked_at IS NULL AND s.absolute_expires_at>now() AND s.last_refresh_at>now()-(? * interval '1 second') AND s.last_seen_at>now()-(? * interval '1 second')",properties.refreshIdleTtlSeconds(),properties.presenceOnlineWindowSeconds())).register(meters);
+        Gauge.builder("auth_online_users",db,d->count(d,"SELECT count(DISTINCT u.id) FROM sessions s JOIN users u ON u.id=s.user_id WHERE u.state='ACTIVE' AND NOT u.must_change_password AND s.revoked_at IS NULL AND s.absolute_expires_at>now() AND s.last_refresh_at>now()-(? * interval '1 second')",properties.refreshIdleTtlSeconds())).register(meters);
     }
     private static double count(JdbcTemplate db,String sql,Object... parameters) {
         try { return db.queryForObject(sql,Long.class,parameters); }
