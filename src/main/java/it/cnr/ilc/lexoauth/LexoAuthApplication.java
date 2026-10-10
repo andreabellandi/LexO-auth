@@ -10,15 +10,15 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 @org.springframework.scheduling.annotation.EnableScheduling
 public class LexoAuthApplication {
     public static void main(String[] args) {
+        var command=StartupCommand.parse(args);
         SpringApplication app = new SpringApplication(LexoAuthApplication.class);
-        boolean renew=java.util.Arrays.asList(args).contains("renew-installation-code");
-        if (renew || java.util.Arrays.asList(args).contains("create-admin")) {
+        if (command.mode()!=StartupCommand.Mode.SERVER) {
             app.setWebApplicationType(org.springframework.boot.WebApplicationType.NONE);
             try (var context = app.run(args)) {
-                if(renew) {
+                if(command.mode()==StartupCommand.Mode.RENEW_INSTALLATION_CODE) {
                     boolean written=context.getBean(it.cnr.ilc.lexoauth.installation.InstallationService.class).initialize(true);
                     System.out.println(written?"Installation code renewed in the configured private file":"Installation is disabled or already completed");
-                } else context.getBean(it.cnr.ilc.lexoauth.user.BootstrapAdmin.class).run(args);
+                } else context.getBean(it.cnr.ilc.lexoauth.user.BootstrapAdmin.class).run(command.username());
             }
         } else {
             app.run(args);

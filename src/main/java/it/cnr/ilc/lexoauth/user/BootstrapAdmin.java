@@ -23,16 +23,15 @@ public class BootstrapAdmin {
         Validation.username(name); Validation.password(password);
         return Optional.ofNullable(tx.execute(status->{
             users.lockAdmins();
-            if(db.queryForObject("SELECT count(*) FROM users WHERE role='ADMINISTRATOR'",Long.class)>0) return null;
+            if(!Boolean.TRUE.equals(db.queryForObject("SELECT completed_at IS NULL FROM installation_state WHERE id",Boolean.class))
+                    || db.queryForObject("SELECT count(*) FROM users WHERE role='ADMINISTRATOR'",Long.class)>0) return null;
             var created=service.insert(null,null,new UserService.Create(name,password,Role.ADMINISTRATOR,null,null,List.of()),requestId);
             db.update("UPDATE installation_state SET completed_at=now(),administrator_id=?,token_hash=NULL,token_expires_at=NULL WHERE id",created.id());
             return created;
         }));
     }
-    public void run(String[] args) {
-        String name=null;
-        for(int i=0;i<args.length-1;i++) if("--username".equals(args[i])) name=args[i+1];
-        if(name==null) throw new IllegalArgumentException("Usage: create-admin --username <username>; password from console or stdin");
+    public void run(String name) {
+        Validation.username(name);
         char[] input;
         if(System.console()!=null) input=System.console().readPassword("Temporary password: ");
         else {

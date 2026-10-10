@@ -103,8 +103,15 @@ def main():
     public("/install.html")
     public("/installation.js")
     public("/installation.css")
+    old_code = command(["exec", "-T", "lexo-auth", "cat", "/var/lib/lexo-auth/installation/code"]).strip()
+    command(["run", "--rm", "-T", "lexo-auth", "renew-installation-code"])
     code = command(["exec", "-T", "lexo-auth", "cat", "/var/lib/lexo-auth/installation/code"]).strip()
+    if code == old_code:
+        raise RuntimeError("CLI renewal must replace the old installation code")
     csrf = public("/api/v1/auth/csrf")["csrfToken"]
+    public("/api/v1/auth/installation/administrator", "POST", {"username": "old.admin", "password": temporary},
+           csrf=csrf, expected=401, headers={"X-LexO-Installation-Token": old_code})
+    old_code = None
     created = public("/api/v1/auth/installation/administrator", "POST",
                      {"username": "smoke.admin", "password": temporary}, csrf=csrf, expected=201,
                      headers={"X-LexO-Installation-Token": code})
@@ -116,9 +123,11 @@ def main():
         raise RuntimeError("Completed installation must remain closed")
     command(["exec", "-T", "lexo-auth", "test", "!", "-e", "/var/lib/lexo-auth/installation/code"])
     code = None
+    command(["run", "--rm", "-T", "lexo-auth", "renew-installation-code"])
+    command(["exec", "-T", "lexo-auth", "test", "!", "-e", "/var/lib/lexo-auth/installation/code"])
     for _ in range(2):
         command(["run", "--rm", "-T", "lexo-auth", "create-admin", "--username", "smoke.admin"], temporary + "\n")
-    print("PASS first-admin REST installation, code consumed, static page and idempotent CLI", flush=True)
+    print("PASS CLI renewal, old code rejected, first-admin REST, consumed code, closed renewal and idempotent CLI", flush=True)
     csrf = public("/api/v1/auth/csrf")["csrfToken"]
     setup = public("/api/v1/auth/login", "POST", {"username": "smoke.admin", "password": temporary}, csrf=csrf)
     if "accessToken" in setup or not setup.get("passwordChangeRequired"):
@@ -331,7 +340,19 @@ def startup_validation(compose, root):
             raise RuntimeError("Unsafe database URL was not rejected by startup preflight")
         if "HikariPool" in output or "org.flywaydb" in output:
             raise RuntimeError("Database initialization ran before startup preflight")
-    print("PASS invalid main/Hikari JDBC URLs fail before pool/migration initialization", flush=True)
+    for arguments, message in (
+        (["create-admin", "--username", "smoke.admin", "renew-installation-code"], "Usage:"),
+        (["create-admin", "--username", "smoke.admin", "--password=cli-secret-sentinel"], "Usage:"),
+        (["--lexo.installation.token-ttl-seconds=299"], "Invalid installation configuration"),
+    ):
+        result = subprocess.run(compose + ["run", "--rm", "-T", "--no-deps", "lexo-auth"] + arguments,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=root, timeout=25)
+        output = result.stdout + result.stderr
+        if result.returncode == 0 or message not in output:
+            raise RuntimeError("Invalid CLI or installation configuration was not rejected before startup")
+        if "HikariPool" in output or "org.flywaydb" in output or "cli-secret-sentinel" in output:
+            raise RuntimeError("Invalid startup initialized the database or echoed a CLI secret")
+    print("PASS invalid JDBC URLs, ambiguous CLI and installation settings fail before database initialization", flush=True)
 
 
 @contextmanager

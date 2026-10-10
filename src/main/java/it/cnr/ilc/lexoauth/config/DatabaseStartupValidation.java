@@ -14,10 +14,13 @@ public class DatabaseStartupValidation {
         return beanFactory->{
             var binder=Binder.get(environment);
             var properties=binder.bindOrCreate("lexo.database",DatabaseProperties.class);
+            var installation=binder.bindOrCreate("lexo.installation",InstallationProperties.class);
             var provisioning=binder.bindOrCreate("lexo.database.provisioning",DatabaseProvisioningProperties.class);
             try(var factory=Validation.buildDefaultValidatorFactory()) {
                 if(!factory.getValidator().validate(properties).isEmpty())
                     throw new IllegalStateException("Invalid database timeout configuration");
+                if(!factory.getValidator().validate(installation).isEmpty())
+                    throw new IllegalStateException("Invalid installation configuration");
                 if(!factory.getValidator().validate(provisioning).isEmpty())
                     throw new IllegalStateException("Invalid database creation configuration");
             }

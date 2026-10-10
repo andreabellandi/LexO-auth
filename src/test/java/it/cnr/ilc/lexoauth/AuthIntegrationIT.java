@@ -699,6 +699,24 @@ class AuthIntegrationIT {
             mvc.perform(request.header("X-LexO-Service-Key",Files.readString(TestKeys.SERVICE))).andExpect(status().isForbidden());
         }
     }
+    @Test void disabledWebInstallationCannotCreateUserButLocalBootstrapStillWorks() throws Exception {
+        db.execute("TRUNCATE users,audit_events,security_events,request_limits,login_attempts CASCADE");
+        db.update("INSERT INTO installation_state(id) VALUES(true)");
+        mvc.perform(get("/api/v1/auth/installation/status")).andExpect(status().isOk())
+                .andExpect(content().json("{\"installationRequired\":false}"));
+        var response=mvc.perform(get("/api/v1/auth/csrf")).andExpect(status().isOk()).andReturn().getResponse();
+        String csrf=json.readTree(response.getContentAsString()).get("csrfToken").asText();
+        mvc.perform(post("/api/v1/auth/installation/administrator").header("Origin","http://localhost:3000")
+                .header("X-CSRF-Token",csrf).cookie(new Cookie("XSRF-TOKEN",csrf))
+                .header("X-LexO-Installation-Token","A".repeat(43)).contentType("application/json")
+                .content(json.writeValueAsString(Map.of("username","web.admin","password",TEMP))))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INSTALLATION_COMPLETED"));
+        assertThat(db.queryForObject("SELECT count(*) FROM users",Integer.class)).isZero();
+        assertThat(db.queryForObject("SELECT count(*) FROM audit_events",Integer.class)).isZero();
+        assertThat(db.queryForObject("SELECT completed_at IS NULL AND token_hash IS NULL FROM installation_state",Boolean.class)).isTrue();
+        assertThat(bootstrap.create("local.admin",TEMP)).isTrue();
+        assertThat(db.queryForObject("SELECT completed_at IS NOT NULL FROM installation_state",Boolean.class)).isTrue();
+    }
     @Test void bootstrapCanStartWithoutHttpServer() {
         var values=new HashMap<String,Object>();
         values.put("spring.profiles.active","test");

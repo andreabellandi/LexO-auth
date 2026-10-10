@@ -1,4 +1,4 @@
-# Creazione database e prima installazione — 0.13.0
+# Creazione database e prima installazione — 0.14.0
 
 LexO-auth può creare il proprio database PostgreSQL e applicare le migrazioni
 all’avvio. PostgreSQL deve essere già installato e avviato, con un ruolo di login
@@ -78,7 +78,7 @@ validi. Se scaduto o perso, il successivo avvio web ne genera uno nuovo. Per
 rinnovarlo subito senza avviare un altro server HTTP:
 
 ```sh
-java -jar target/lexo-auth-0.13.0-SNAPSHOT.jar renew-installation-code
+java -jar target/lexo-auth-0.14.0-SNAPSHOT.jar renew-installation-code
 # Oppure, con lo stesso deployment/configurazione:
 docker compose run --rm -T lexo-auth renew-installation-code
 ```
@@ -137,3 +137,14 @@ fra 300 e 86400. INSTALLATION_ATTEMPT_LIMIT=5 e
 INSTALLATION_ATTEMPT_WINDOW_SECONDS=900 limitano i tentativi per IP con contatori
 persistenti; 429 include Retry-After. Gli header di proxy non sono usati per
 ricostruire l’IP; sul proxy locale gli installer condividono il limite.
+
+Dal0.14.0 anche create-admin rispetta il marcatore permanente di completamento:
+se il DB viene alterato esternamente rimuovendo tutti i ruoli amministrativi,
+il bootstrap iniziale non crea un secondo amministratore. Eventuale recupero
+operativo delle utenze è distinto dalla prima installazione.
+I comandi vengono validati prima di avviare Spring/PostgreSQL. Opzioni Spring
+nel formato --nome=valore possono precedere o seguire il comando; create-admin
+accetta --username nome oppure --username=nome. Comandi ambigui, username
+duplicati/mancanti e password nella riga di comando sono respinti senza
+echeggiare gli argomenti. I nomi utente uguali ai nomi dei comandi sono validi.
+Anche TTL e limiti della prima installazione sono validati prima di creare il DB.

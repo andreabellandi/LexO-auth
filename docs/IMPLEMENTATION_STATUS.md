@@ -1,4 +1,4 @@
-# Stato implementazione — incremento 0.13.0
+# Stato implementazione — incremento 0.14.0
 
 Data: 10 ottobre 2026. Richiesta utente: iniziare il backend; sviluppare solo LexO-auth,
 non modificare LexO-server. Repository nuovo in `/Users/andrea/NetBeansProjects/LexO-auth`.
@@ -233,3 +233,21 @@ Verifiche finali:369 test PASS (84 unitari/contratto,285 PostgreSQL/HTTP),
 Docker multistage e smoke Compose completo PASS con creazione DB, installazione
 REST, restart, rotazione, restore e outage. Modulo web verificato nel browser.
 Codice scaduto durante attesa del lock respinto tramite clock_timestamp().
+
+## Quattordicesimo incremento — 0.14.0
+
+Precedente commit40078d6. Completato il ciclo della prima installazione: parsing
+CLI prima di Spring/rete, nomi utente che coincidono con comandi, username
+separato o con =, rifiuto di chiamate ambigue senza eco dei dati. La CLI iniziale
+rispetta il marcatore permanente, anche se i ruoli vengono alterati esternamente.
+TTL/limiti installazione validati prima del provisioning DB; timeout esplicito
+anche sulla query che prepara il DDL. Nessuna nuova API o migrazione.
+Verificati file del codice perso, installazione web disabilitata con CLI ancora
+disponibile, CLI/processo Docker per rinnovo, codice precedente respinto e
+rinnovo dopo completamento che non ricrea il file. Esiti finali nel rapporto test.
+
+Verifiche finali:391 test PASS (103 unitari/contratto,288 PostgreSQL/HTTP),
+Docker multistage e smoke completo PASS, inclusi tre avvii negativi aggiuntivi
+e rinnovo CLI reale. Risorse di prova rimosse, working tree LexO-server invariato.
+Rimangono i collaudi di carico/CI/produzione e le integrazioni elencati sopra;
+la prima installazione è completata e verificata nel perimetro Auth.

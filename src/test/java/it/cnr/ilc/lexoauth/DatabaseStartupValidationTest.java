@@ -44,6 +44,15 @@ class DatabaseStartupValidationTest {
             assertThat(initializations.get()).isZero();
         });
     }
+    @ParameterizedTest @ValueSource(strings={"lexo.installation.token-ttl-seconds=299",
+        "lexo.installation.token-ttl-seconds=86401","lexo.installation.attempt-limit=0",
+        "lexo.installation.attempt-window-seconds=59"})
+    void invalidInstallationConfigurationFailsBeforeNetworkDependentBeans(String property) {
+        runner().withPropertyValues(property).run(context->{
+            assertThat(context).hasFailed();assertThat(context.getStartupFailure()).hasMessageContaining("Invalid installation configuration");
+            assertThat(initializations.get()).isZero();
+        });
+    }
     @Test void validDefaultsAndTlsUrlAllowNormalBeanInitialization() {
         runner().withPropertyValues("spring.datasource.url=jdbc:postgresql://db.invalid/auth?sslmode=verify-full")
                 .run(context->{assertThat(context).hasNotFailed();assertThat(initializations.get()).isEqualTo(1);});

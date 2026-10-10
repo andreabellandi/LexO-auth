@@ -65,6 +65,7 @@ public final class DatabaseProvisioner {
                         // all input data enters format() as bound parameters, never concatenated SQL.
                         String command;
                         try(var format=connection.prepareStatement("SELECT format('CREATE DATABASE %I OWNER %I',?::text,?::text)")) {
+                            format.setQueryTimeout(timeouts.queryTimeoutSeconds());
                             format.setString(1,target.database());format.setString(2,user);
                             try(var result=format.executeQuery()) { result.next();command=result.getString(1); }
                         }

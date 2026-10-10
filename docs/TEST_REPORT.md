@@ -1,4 +1,40 @@
-# Rapporto verifiche — 10 ottobre 2026, incremento0.13.0
+# Rapporto verifiche — 10 ottobre 2026, incremento0.14.0
+
+Quattordicesimo incremento: `mvn clean verify` **391 test PASS**,0 errori,
+0 fallimenti e0 saltati:103 unitari/contratto,180 AuthIntegrationIT,
+71 UserAdministrationIT,7 DatabaseProvisioningIT,28 InstallationIT,
+1 PresenceExpiryIT e1 TokenExpiryIT. Temurin21/macOS arm64, PostgreSQL18
+in container sacrificabili. Verifica mirata:27 unitari e36 integrazione PASS.
+Aggiunti22 casi rispetto al0.13.0:15 parsing CLI,4 startup invalidi prima dei
+bean di rete e3 integrazione (2 installazione,1 procedura disabilitata).
+
+- Selezione comando separata dai valori: username create-admin oppure
+  renew-installation-code crea l’admin richiesto. Username con = e proprietà
+  Spring prima/dopo il comando ammessi. In assenza di comandi CLI si avvia il server.
+- Comandi sconosciuti/duplicati, username mancante/vuoto/duplicato/malformato,
+  opzioni username fuori contesto e password in argomenti respinti senza eco.
+- TTL fuori intervallo e limiti invalidi interrompono il preflight prima dei
+  bean di rete, pool, provisioning e migrazioni. Tutte le query di provisioning
+  hanno un timeout esplicito, oltre ai timeout connessione/socket già presenti.
+- Marcatore completato con tutti gli admin alterati a VIEWER: CLI/REST/rinnovo
+  non riaprono la prima installazione. File del codice perso prima del completamento:
+  rigenerazione locale, vecchio codice respinto, nuovo valido, nessuna creazione parziale.
+- INSTALLATION_ENABLED=false e DB senza utenti: statusfalse, POST409 senza
+  utente/audit di creazione/marcatore alterato; bootstrap locale funziona e chiude.
+
+Docker multistage0.14.0 e smoke Compose completo **PASS**. Processi con CLI
+ambigua, password in argomento e TTL invalido terminano prima di Hikari/Flyway,
+senza eco del segreto sintetico. Rinnovo CLI reale: codice sostituito, precedente
+respinto401, creazione201, ripetizione409, rinnovo dopo completamento senza file.
+Superati anche bootstrap idempotente, password-change/login/JWKS, presenza,
+amministrazione utenti, autorizzazione live, retention, restart, rotazione,
+restore di tutte le tabelle, outage503 e recupero/replay. Container/network/volumi
+di prova rimossi; nessun DB condiviso usato. Sintassi Python/JSON, Compose config
+e git diff --check PASS. CI remota e collaudi di produzione non eseguiti.
+LexO-server non modificato; nessuna nuova route, migrazione o parametro richiesto.
+
+## Rapporto precedente — 0.13.0
+
 
 Tredicesimo incremento: `mvn clean verify` finale **369 test PASS** (84 unitari/
 contratto e285 integrazione),0 errori/fallimenti/saltati, Temurin21/macOS arm64,
@@ -573,7 +609,7 @@ PARZIALE indica che solo una parte del criterio originale è presente/eseguita.
 
 | Criteri | Stato | Evidenza/limite |
 |---|---|---|
-| A01,A02 | PASS locale | Schema completo V1–V5, upgrade con sessioni esistenti, bootstrap ripetibile e senza HTTP |
+| A01,A02 | PASS locale | Schema completo V1–V6, DB assente e prima installazione, upgrade con sessioni esistenti, bootstrap ripetibile e senza HTTP |
 | A03,A04,A05 | PASS locale lato Auth | CRUD HTTP dei4 ruoli, quinto ruolo/tipi/campi invalidi negati, unicità case-insensitive anche DELETED, Location/ETag/versioni, delete logica/idempotente e revoche; filtri prima di total/paginazione |
 | A06,A07 | PASS locale | VIEWER negato su users; concorrenti disable, mai zero admin; ultimo admin demote negato |
 | A08,A09 | PARZIALE | Credenziali generiche, aggregati/backoff, lock concorrenti/istanze, quota persistita; restart reale durante attacco/multi-processo ancora da testare |

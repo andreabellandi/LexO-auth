@@ -206,6 +206,21 @@ class InstallationIT {
         try {assertThatThrownBy(()->installation.initialize(true)).hasMessageContaining("private regular file");assertThat(Files.readString(other)).isEqualTo("unchanged");}
         finally {Files.delete(CODE);Files.delete(other);}
     }
+    @Test void completedInstallationCannotBeReopenedByCliEvenWhenNoAdministratorRoleRemains() throws Exception {
+        create(code,"first.admin").andExpect(status().isCreated());
+        db.update("UPDATE users SET role='VIEWER'"); // Simulates an externally altered/imported database.
+        assertThat(installation.required()).isFalse();assertThat(installation.initialize(true)).isFalse();
+        assertThat(bootstrap.create("other.admin",TEMP)).isFalse();
+        create(code,"web.admin").andExpect(status().isConflict());
+        assertThat(db.queryForObject("SELECT count(*) FROM users",Integer.class)).isEqualTo(1);
+    }
+    @Test void missingCodeFileCanBeRecoveredWithoutCreatingUsersOrReopeningCompletedSetup() throws Exception {
+        Files.delete(CODE);assertThat(installation.initialize(false)).isTrue();
+        String recovered=Files.readString(CODE).strip();assertThat(recovered.equals(code)).isFalse();
+        create(code,"old.admin").andExpect(status().isUnauthorized());empty();
+        create(recovered,"recovered.admin").andExpect(status().isCreated());
+        assertThat(installation.initialize(true)).isFalse();assertThat(Files.exists(CODE)).isFalse();
+    }
     @Test void setupPageAndAssetsArePublicButOtherStaticPathsRemainClosed() throws Exception {
         mvc.perform(get("/install.html")).andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString("Prima installazione")));
         mvc.perform(get("/installation.js")).andExpect(status().isOk());mvc.perform(get("/installation.css")).andExpect(status().isOk());
