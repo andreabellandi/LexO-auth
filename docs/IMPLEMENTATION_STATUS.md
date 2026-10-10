@@ -1,4 +1,4 @@
-# Stato implementazione — incremento 0.4.0
+# Stato implementazione — incremento 0.5.0
 
 Data: 10 ottobre 2026. Richiesta utente: iniziare il backend; sviluppare solo LexO-auth,
 non modificare LexO-server. Repository nuovo in `/Users/andrea/NetBeansProjects/LexO-auth`.
@@ -11,7 +11,7 @@ non modificare LexO-server. Repository nuovo in `/Users/andrea/NetBeansProjects/
 | Autorizzazione | Funzionante | Catalogo upsert/deactivate e sync completa atomica con staging/timeout/revisioni; grant/revoke, match esatto, ruolo live, ALL, filter batch |
 | Sessioni amministrative | Implementate | Lista paginata, revoca una/all atomica e idempotente, diagnostica jti revocati con cursor |
 | Presenza | Implementata | Heartbeat per sid, online globale distinto, finestra90s |
-| Audit | Backend implementato | Ingest batch atomico/idempotente, canonico e sanificato; history propria/globale con cursor e READ live su tutte le root; eventi amministrativi atomici, before/after profili e rifiuti HTTP sanitizzati |
+| Audit | Backend implementato | Ingest batch atomico/idempotente, canonico e sanificato; history propria/globale con cursor e READ live su tutte le root; eventi amministrativi atomici, before/after profili e rifiuti HTTP sanitizzati inclusi body anticipati, CORS e firewall |
 | Retention | Implementata | Job configurabile e serializzato fra istanze; batch, log aggregati dopo commit, audit/sicurezza/ledger/sessioni/contatori; refresh conservati finché la sessione può essere usata |
 | Metriche | Implementate | Counter richiesti lato auth, gauge live sessioni/online, conteggio dopo commit e nessuna label identificativa |
 | OpenAPI | Implementata per API presenti | Documento3.1 statico e test di corrispondenza alle route |
@@ -24,8 +24,8 @@ non modificare LexO-server. Repository nuovo in `/Users/andrea/NetBeansProjects/
 - Applicare il nuovo [piano dello storico RDF opzionale](HISTORY_CONFIGURATION_PLAN.md)
   alla futura integrazione e alla matrice di deploy/test. Il flag risiederà in
   LexO-server, il cui adattamento resta fuori dal perimetro attualmente autorizzato.
-- Completare audit degli abusi intercettati prima della security chain (body limit,
-  preflight e guasti precoci); estendere ulteriormente la matrice di sicurezza HTTP.
+- Estendere la matrice di sicurezza HTTP, scadenze/revoche, guasti DB/rete reali
+  e limiti sotto carico; body/CORS/firewall e guasti precoci dei filtri sono coperti.
 - Export/anonimizzazione secondo policy privacy, backup/restore verificati.
 - Benchmark della retention su grandi volumi e crash/restart durante la pulizia;
   le prove di concorrenza/rollback su PostgreSQL sono incluse nel quarto incremento.
@@ -64,6 +64,19 @@ in [TEST_REPORT.md](TEST_REPORT.md). Il piano dello storico opzionale è incluso
 mentre il selettore LexO-server resta non implementato e fuori perimetro.
 Build Docker e smoke Compose con job schedulato reali: PASS; risorse di prova
 rimosse. La CI include lo smoke retention, ma non è stata eseguita da GitHub.
+
+## Quinto incremento — 0.5.0
+
+Precedenti commit: `8cc0ade`, `11cc91b`, `a287625`, `d60d0fe`.
+Nessuna nuova route REST o migrazione DB. Separati correlazione richiesta e limite
+body; audit esterno a entrambi i rifiuti body/CORS. Buffer limitato prima del parsing
+copre anche body chunked e trailing. Preflight dei servizi interni esclusi dal browser;
+firewall e guasti inattesi restituiscono problem sanificati con status coerenti.
+Aggiunti 19 test: 10 unitari (body/fault injection) e 9 integrazione PostgreSQL.
+**104 test superati** (33 unitari/contratto, 71 integrazione PostgreSQL18.6),
+build e smoke Docker con body chunked/CORS reali: PASS; risorse di prova rimosse.
+Verifiche e limiti in [TEST_REPORT.md](TEST_REPORT.md). LexO-server non modificato;
+il selettore dello storico rimane pianificato.
 
 **LexO-auth completo: NO. Adattamento LexO-server completo: NO (fuori perimetro).
 Integrazione end-to-end verificata: NO.** L'incremento è verificato nel solo backend

@@ -35,3 +35,20 @@ login aggregati usano una chiave sentinella separata da quelle HMAC. Il clock DB
 impedisce che clock delle istanze discordanti alterino le finestre.
 Le metriche di mutazione incrementano in afterCommit; gauge sessioni/presenza leggono
 lo stato live con una query ciascuna e restituiscono NaN se il DB non è verificabile.
+
+V4 aggiunge indici per la retention: batch atomici, advisory lock fra istanze,
+SKIP LOCKED e conservazione completa della catena refresh fino alla pulizia sessione.
+
+Dal quinto incremento l'ordine dei filtri servlet è RequestIds, HttpSecurityAudit,
+RequestBodyLimit, security chain, MVC. L'audit avvolge i rifiuti anticipati e viene
+scritto dopo il termine delle transazioni applicative. Il body viene letto interamente
+in un buffer limitato (32KiB/16KiB/1MiB/4MiB secondo la route) prima di autenticazione
+e parsing JSON; anche trasferimenti chunked e dati trailing superano la stessa verifica.
+Il wrapper conserva un unico stream/reader per le API MVC sincrone; non supporta
+letture servlet nonblocking, che non sono usate dagli endpoint implementati.
+
+Il processore CORS conserva le verifiche allowlist di Spring e produce errori JSON
+sanificati; controlla l'esclusione dei browser dai servizi interni prima di accettare
+un preflight. Anche il firewall HTTP usa il contratto problem. Guasti inattesi
+intercettabili sono convertiti in500 o503 senza messaggi di eccezione/payload;
+un guasto del DB audit non può rendere ammessa una richiesta già negata.

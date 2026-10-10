@@ -1,4 +1,4 @@
-# API dell'incremento 0.4.0
+# API dell'incremento 0.5.0
 
 Base `/api/v1`, Bearer per endpoint protetti, no-store, errori problem+json con code/requestId.
 OpenAPI 3.1 statica in `openapi.json` comprende solo gli endpoint effettivamente presenti.
@@ -33,6 +33,14 @@ Heartbeat ogni30s, scrittura al massimo ogni15s per sessione; online globale ent
 
 Limiti body: pubblico32KiB, authorization/check16KiB, audit ingest1MiB, catalogo/sync-batch
 e authorization/filter4MiB. Valgono anche per trasferimenti senza Content-Length.
+Dal quinto incremento il body completo viene verificato prima di parsing e mutazioni,
+inclusi bytes successivi a un JSON valido: superamento =413 REQUEST_TOO_LARGE.
+I preflight CORS pubblici consentiti non richiedono JWT; origine/metodo/header non
+ammessi =403 ORIGIN_FORBIDDEN. Per servizi interni e Prometheus, Origin o Fetch
+Metadata del browser sono rifiutati anche sui preflight:401 INVALID_SERVICE_KEY.
+Questi rifiuti hanno lo stesso formato problem+json e requestId delle altre API.
+URL rifiutati dal firewall:400 INVALID_REQUEST, senza dettagli del percorso;
+guasti applicativi inattesi:500 INTERNAL_ERROR; DB non verificabile:503 AUTH_SERVICE_UNAVAILABLE.
 
 Servizi aggiunti:
 

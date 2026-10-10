@@ -63,7 +63,7 @@ def main():
             raise RuntimeError(f"HTTP smoke failure: {method} {path} expected {expected}, received {reply.code}")
         return json.loads(body) if body and reply.headers.get("Content-Type", "").startswith("application/") else None
 
-    def internal(path, data=None, token=None, expected=200, method="POST"):
+    def internal(path, data=None, token=None, expected=200, method="POST", headers=None):
         # Credentials go to curl through stdin, never command-line arguments or output.
         config = f'url = "http://localhost:8081{path}"\nrequest = "{method}"\nsilent\nshow-error\n'
         if path.startswith("/api/v1/internal/"):
@@ -71,6 +71,8 @@ def main():
             config += 'header = ' + json.dumps("X-LexO-Service-Key: " + service) + "\n"
         if token:
             config += 'header = ' + json.dumps("Authorization: Bearer " + token) + "\n"
+        for name, value in (headers or {}).items():
+            config += 'header = ' + json.dumps(name + ": " + value) + "\n"
         if data is not None:
             config += 'header = "Content-Type: application/json"\ndata = ' + json.dumps(json.dumps(data)) + "\n"
         result = command(["exec", "-T", "lexo-auth", "curl", "--connect-timeout", "2", "--max-time", "5", "--config", "-", "--write-out", "\n%{http_code}"], config)
@@ -123,6 +125,21 @@ def main():
     if not history["items"]:
         raise RuntimeError("Administrative audit missing")
     print("PASS presence, profile version and audit history", flush=True)
+    # Direct backend request: the proxy has its own body cap. Chunked framing must
+    # be checked before parsing/mutation even without a declared Content-Length.
+    body_request = "body-smoke-" + str(uuid.uuid4())
+    internal("/api/v1/auth/login", {"username": "smoke.admin", "password": "synthetic" + " " * 32768},
+             expected=413, headers={"Transfer-Encoding": "chunked", "X-Request-ID": body_request})
+    cors_request = "cors-smoke-" + str(uuid.uuid4())
+    public("/api/v1/auth/login", method="OPTIONS", expected=403, headers={"Origin": "https://untrusted.invalid",
+           "Access-Control-Request-Method": "POST", "X-Request-ID": cors_request})
+    checks = command(["exec", "-T", "postgres", "psql", "--username=" + environment["DB_USERNAME"],
+                      "--dbname=" + environment["DB_NAME"], "-Atc",
+                      f"SELECT count(*) FROM security_events WHERE (request_id='{body_request}' AND type='REQUEST_REJECTED' AND reason_code='REQUEST_TOO_LARGE') OR (request_id='{cors_request}' AND type='CORS_REJECTED' AND reason_code='ORIGIN_FORBIDDEN')"]).strip()
+    if checks != "2":
+        raise RuntimeError("Early HTTP rejections must each produce one security event")
+    internal("/api/v1/internal/tokens/introspect", token=token)
+    print("PASS chunked body/CORS rejection auditing and active session preservation", flush=True)
     if args.retention:
         expired, recent = str(uuid.uuid4()), str(uuid.uuid4())
         sql = f"""INSERT INTO audit_events(event_id,payload_hash,occurred_at,received_at,event_type,result,source,request_id)

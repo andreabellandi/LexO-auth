@@ -1,4 +1,45 @@
-# Rapporto verifiche — 10 ottobre 2026, incremento0.4.0
+# Rapporto verifiche — 10 ottobre 2026, incremento0.5.0
+
+Quinto incremento: `mvn clean verify` **PASS**, 104 test, 0 errori, 0 fallimenti,
+0 saltati: 16 CoreSecurityTest, 3 SecuritySettingsTest, 1 OpenApiContractTest,
+3 RetentionSettingsTest, 6 RequestBodyLimitTest, 4 HttpSecurityBoundaryTest,
+71 AuthIntegrationIT. PostgreSQL18.6 tramite Testcontainers, macOS arm64/Temurin21,
+cache Maven isolata. Prima esecuzione unit nella sandbox bloccata dall'attach
+Mockito; verifica finale con accesso autorizzato ad agente Java e socket Docker.
+Nessun database di sviluppo o GraphDB utilizzato; LexO-server invariato.
+
+19 nuove verifiche:
+
+- Soglie body16KiB/32KiB/1MiB/4MiB: limite esatto ammesso, byte aggiuntivo rifiutato;
+  Content-Length assente/ingannevole, JSON valido con trailing e reader UTF8;
+  stream condiviso senza rewind, skip/bulk read e mutua esclusione stream/reader.
+- Body anticipato413 produce un solo REQUEST_REJECTED con requestId correlato,
+  nessuna credenziale/IP raw in DB e nessuna modifica a utenti/sessioni.
+- Origine/metodo/header CORS non ammessi e origine malformata:403 problem JSON;
+  preflight pubblico valido senza JWT/audit di rifiuto; servizi interni preflight
+  browser401; richiesta CORS negata non modifica il profilo né invalida il JWT.
+- Firewall reale su URL con semicolon:400 JSON sanificato e security event;
+  errori MVC attesi400/405/415 mantengono status senza dettagli del payload.
+- Fault injection unit: DB indisponibile503 anche quando audit fallisce, eccezione
+  filtro500, firewall400, rifiuto401 conservato durante outage audit; messaggi
+  di eccezione sensibili esclusi dalle risposte. Queste prove simulano il guasto
+  di dipendenza e non sostituiscono un outage fisico di PostgreSQL/rete.
+
+Build Docker multistage0.5.0: PASS. Compose `lexo-auth-fifth-test` su loopback18081:
+PASS, PostgreSQL18.6, auth/proxy healthy. Smoke reale: body chunked oltre32KiB
+rifiutato dal backend, preflight CORS negato dal backend attraverso il proxy,
+esattamente un security event per rifiuto e sessione ancora valida. Superati
+anche bootstrap/setup/CSRF, introspection/authorization, presenza/audit, retention
+schedulata, riavvio e logout. Risorse Compose di prova rimosse dal cleanup.
+Log: `/private/tmp/lexo-auth-fifth-{verify,build,smoke,cleanup}.log`.
+
+Python/JSON/OpenAPI syntax e `git diff --check`: PASS. CI esegue lo smoke esteso,
+esecuzione GitHub NON_RUN. Nessuna nuova API REST/migrazione/segreto; contratto
+OpenAPI0.5.0 verificato. Test storici H01–H07 e GraphDB restano NOT_RUN.
+Rifiuti Tomcat/proxy/rete prima dei filtri non sono audit applicativi verificati;
+performance dei buffer/concorrenza massiva e outage fisici restano da verificare.
+
+## Evidenze del quarto incremento — 0.4.0
 
 Quarto incremento: `mvn clean verify` **PASS**, 85 test, 0 errori, 0 fallimenti,
 0 saltati: 16 CoreSecurityTest, 3 SecuritySettingsTest, 1 OpenApiContractTest,

@@ -68,3 +68,12 @@ Lo smoke con `--retention` inserisce due eventi sintetici sul database sacrifica
 attende la pulizia del solo evento vecchio, controlla il riepilogo di commit e la
 validità della sessione attiva. La CI imposta RETENTION_INTERVAL_MS=1000 per questa
 prova; il default di deploy resta60000. La CI remota non è stata eseguita localmente.
+
+## Incremento0.5.0
+
+Lo smoke verifica anche un body chunked oltre32KiB inviato direttamente al backend,
+un preflight CORS non consentito via proxy, i rispettivi eventi security e la
+validità della sessione attiva dopo i rifiuti. Il proxy conserva il proprio limite
+32KiB: rifiuti prodotti direttamente da nginx non attraversano il backend e non
+sono quindi inclusi nell'audit PostgreSQL. Nessuna nuova variabile/segreto né
+migrazione DB per questo incremento. Le soglie body interne restano quelle delle API.

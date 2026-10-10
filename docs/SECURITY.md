@@ -1,7 +1,7 @@
 # Sicurezza
 
 Password Argon2id: sale 16 byte, output 32 byte, memoria 19 MiB, 2 iterazioni, parallelismo 1.
-Configurazione e benchmark dei parametri saranno aggiunti nell'hardening successivo.
+Parametri configurabili con minimi validati; benchmark sotto carico ancora da eseguire.
 Password ammesse: 12–128 code point Unicode. Nessun vincolo arbitrario di composizione.
 
 RSA privata persistente >=3072 bit, RS256 esclusivo. Controlli di algoritmo, kid allowlist,
@@ -20,8 +20,8 @@ In produzione usare `prod`, HTTPS issuer/origin e COOKIE_SECURE=true. Cookie ins
 accettati solo con profilo dev/test; prod e dev/test insieme impediscono lo startup.
 Il segreto servizio è Base64 di almeno 32 byte, confronto a tempo costante; una chiave
 precedente può coesistere tramite LEXO_PREVIOUS_SERVICE_KEY_FILE. La rotazione della chiave
-servizio invalida i CSRF correnti e cambia gli pseudonimi dei tentativi di login: programmare
-la finestra di manutenzione. Una chiave HMAC dedicata indipendente è lavoro residuo.
+servizio conserva CSRF/cursor e pseudonimi perché usano LEXO_STATE_KEY_FILE, una
+chiave HMAC indipendente, obbligatoria e persistente.
 
 L'applicazione nega route non classificate. La produzione richiede inoltre ACL di rete e
 un proxy che non pubblichi endpoint interni o Prometheus. Errori non riportano credenziali,
@@ -53,6 +53,22 @@ Access/challenge conservati almeno24 ore dopo scadenza. Job serializzato sul DB,
 rollback atomico e log con soli conteggi dopo commit. Soglie e limiti in
 [OPERATIONS.md](OPERATIONS.md); nessuna route di cancellazione audit pubblica.
 
+## Rifiuti HTTP0.5.0
+
+Audit esterno ai limiti body:413 anticipati registrati come REQUEST_REJECTED,
+preflight/Origin negati come CORS_REJECTED, browser su servizi interni come
+SERVICE_KEY_REJECTED. Body verificato interamente, in byte, prima delle mutazioni,
+anche senza Content-Length o con contenuto trailing; soglie in [API.md](API.md).
+Il firewall non restituisce messaggi/URL ricevuti:400 INVALID_REQUEST.
+Gli errori framework attesi mantengono status400/405/406/415 e payload sanificato;
+guasti inattesi usano500 INTERNAL_ERROR, guasti DB503 AUTH_SERVICE_UNAVAILABLE.
+
+I test di guasto verificano che il rifiuto resti tale se anche l'audit non può
+accedere al DB; in quel caso compare solo un warning tecnico fisso. Una risposta
+già committata non viene riscritta e il guasto viene comunque segnalato all'audit.
+Rifiuti di rete, parser HTTP Tomcat o proxy prima dei filtri applicativi restano
+osservabili nei rispettivi componenti, non come eventi persistiti da LexO-auth.
+
 ## Incremento0.3.0
 
 Argon2id configurabile con minimo19MiB/2/1 validato all'avvio. Chiave HMAC di stato
@@ -65,7 +81,7 @@ riconosciuto prima del limite per garantire la revoca committata.
 I rifiuti HTTP che attraversano la security chain sono auditati con codici fissi,
 attore verificato e IP HMAC; login fallito resta nel proprio audit dedicato. In caso
 di DB indisponibile la richiesta rimane negata e il log indica indisponibilità audit.
-Il filtro esterno dei limiti body anticipati non persiste ancora un security event.
+Dal quinto incremento anche i rifiuti body anticipati vengono auditati.
 Log HTTP JSON con requestId, route template, status e durata; nessun path/query/body/
 header raw. Le patch profilo hanno before/after, inclusi null, sanitizzati e leggibili
 solo con le policy dello storico già esistenti. Le metriche hanno nomi fissi senza

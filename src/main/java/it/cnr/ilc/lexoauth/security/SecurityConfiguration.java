@@ -23,6 +23,10 @@ import tools.jackson.databind.ObjectMapper;
 @Configuration
 @org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication(type=org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication.Type.SERVLET)
 public class SecurityConfiguration {
+    @Bean org.springframework.security.config.annotation.web.configuration.WebSecurityCustomizer rejectedRequests(ObjectMapper mapper) {
+        return web->web.requestRejectedHandler((request,response,exception)->
+                Problems.write(request,response,400,"INVALID_REQUEST",mapper));
+    }
     @Bean SecurityFilterChain security(HttpSecurity http,LiveIdentity identity,Secrets secrets,ObjectMapper mapper,
                                        AuthProperties properties,PersistentLimits limits,AuthMetrics metrics) throws Exception {
         var cors=new CorsConfiguration(); cors.setAllowedOrigins(properties.allowedOrigins()); cors.setAllowCredentials(true);
@@ -30,7 +34,9 @@ public class SecurityConfiguration {
         cors.setAllowedHeaders(List.of("Authorization","Content-Type","X-CSRF-Token","X-Request-ID","If-Match"));
         cors.setExposedHeaders(List.of("X-Request-ID","ETag","Retry-After"));
         var source=new UrlBasedCorsConfigurationSource(); source.registerCorsConfiguration("/api/v1/**",cors);
-        http.cors(c->c.configurationSource(source)).csrf(c->c.disable())
+        var corsFilter=new org.springframework.web.filter.CorsFilter(source);
+        corsFilter.setCorsProcessor(new ProblemCorsProcessor(mapper));
+        http.cors(c->c.disable()).addFilterAt(corsFilter,org.springframework.web.filter.CorsFilter.class).csrf(c->c.disable())
                 .sessionManagement(c->c.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .requestCache(c->c.disable()).formLogin(c->c.disable()).httpBasic(c->c.disable())
                 .exceptionHandling(c->c.authenticationEntryPoint((req,res,ex)->Problems.write(req,res,401,"INVALID_TOKEN",mapper))

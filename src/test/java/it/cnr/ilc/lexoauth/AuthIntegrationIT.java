@@ -241,6 +241,81 @@ class AuthIntegrationIT {
         mvc.perform(post("/api/v1/auth/login").contentType("application/json").content(" ".repeat(32769)))
                 .andExpect(status().is(413)).andExpect(jsonPath("$.code").value("REQUEST_TOO_LARGE"));
     }
+    @Test void earlyOversizedBodiesAreAuditedOnceWithoutCredentialsOrMutations() throws Exception {
+        long usersBefore=rows("users"),sessionsBefore=rows("sessions");
+        String secret="never-store-body-credential";
+        mvc.perform(post("/api/v1/auth/login").header("X-Request-ID","early-body-test")
+                .contentType("application/json").content(secret+" ".repeat(32768)))
+                .andExpect(status().is(413)).andExpect(jsonPath("$.requestId").value("early-body-test"))
+                .andExpect(header().string("X-Request-ID","early-body-test"));
+        var event=db.queryForMap("SELECT * FROM security_events WHERE request_id='early-body-test'");
+        assertThat(event.get("type")).isEqualTo("REQUEST_REJECTED");
+        assertThat(event.get("reason_code")).isEqualTo("REQUEST_TOO_LARGE");
+        assertThat(event.get("actor_user_id")).isNull();
+        assertThat(json.writeValueAsString(event)).doesNotContain(secret,"127.0.0.1");
+        assertThat(rows("users")).isEqualTo(usersBefore);assertThat(rows("sessions")).isEqualTo(sessionsBefore);
+    }
+    @Test void corsDeniedOriginReturnsProblemAndOneSanitizedSecurityEvent() throws Exception {
+        String origin="https://untrusted.invalid/credential-hidden-in-url";
+        mvc.perform(options("/api/v1/auth/login").header("Origin",origin).header("Access-Control-Request-Method","POST")
+                .header("X-Request-ID","cors-denied-test"))
+                .andExpect(status().isForbidden()).andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+                .andExpect(jsonPath("$.code").value("ORIGIN_FORBIDDEN"))
+                .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+        var event=db.queryForMap("SELECT * FROM security_events WHERE request_id='cors-denied-test'");
+        assertThat(event.get("type")).isEqualTo("CORS_REJECTED");
+        assertThat(json.writeValueAsString(event)).doesNotContain(origin,"credential-hidden");
+    }
+    @Test void corsAllowedPreflightDoesNotRequireJwtOrProduceDenialAudit() throws Exception {
+        mvc.perform(options("/api/v1/users").header("Origin","http://localhost:3000").header("Access-Control-Request-Method","POST")
+                .header("Access-Control-Request-Headers","Authorization,Content-Type,If-Match").header("X-Request-ID","cors-allowed-test"))
+                .andExpect(status().isOk()).andExpect(header().string("Access-Control-Allow-Origin","http://localhost:3000"))
+                .andExpect(header().string("Access-Control-Allow-Credentials","true"));
+        assertThat(db.queryForObject("SELECT count(*) FROM security_events WHERE request_id='cors-allowed-test'",Integer.class)).isZero();
+    }
+    @Test void corsForbidsServiceHeaderAndUnsupportedMethodOnPublicApi() throws Exception {
+        for(var item:List.of(Map.entry("POST","X-LexO-Service-Key"),Map.entry("PUT","Authorization"))) {
+            mvc.perform(options("/api/v1/users").header("Origin","http://localhost:3000").header("Access-Control-Request-Method",item.getKey())
+                    .header("Access-Control-Request-Headers",item.getValue()))
+                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ORIGIN_FORBIDDEN"));
+        }
+    }
+    @Test void internalPreflightRejectsBrowserEvenFromAllowedOrigin() throws Exception {
+        mvc.perform(options("/api/v1/internal/resources/sync/start").header("Origin","http://localhost:3000")
+                .header("Access-Control-Request-Method","POST").header("X-Request-ID","internal-preflight-test"))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("INVALID_SERVICE_KEY"))
+                .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+        assertThat(db.queryForObject("SELECT type FROM security_events WHERE request_id='internal-preflight-test'",String.class)).isEqualTo("SERVICE_KEY_REJECTED");
+    }
+    @Test void malformedOriginIsRejectedWithSanitizedProblem() throws Exception {
+        mvc.perform(options("/api/v1/auth/login").header("Origin","http://[invalid-host").header("Access-Control-Request-Method","POST"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ORIGIN_FORBIDDEN"));
+    }
+    @Test void corsDeniedActualRequestCannotChangeProfile() throws Exception {
+        String before=users.view(admin.user().id()).displayName();
+        mvc.perform(patch("/api/v1/users/"+admin.user().id()).header("Authorization","Bearer "+adminToken())
+                .header("Origin","https://untrusted.invalid").header("If-Match","\""+users.view(admin.user().id()).version()+"\"")
+                .contentType("application/json").content("{\"displayName\":\"must not be saved\"}"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ORIGIN_FORBIDDEN"));
+        assertThat(users.view(admin.user().id()).displayName()).isEqualTo(before);
+        assertThat(identity.authenticate(adminToken(),false).user().id()).isEqualTo(admin.user().id());
+    }
+    @Test void expectedFrameworkErrorsKeepTheirStatusAndProblemContract() throws Exception {
+        mvc.perform(get("/api/v1/auth/login"))
+                .andExpect(status().isMethodNotAllowed()).andExpect(jsonPath("$.code").value("METHOD_NOT_ALLOWED"));
+        mvc.perform(post("/api/v1/auth/login").contentType("text/plain").content("credential-do-not-echo"))
+                .andExpect(status().isUnsupportedMediaType()).andExpect(jsonPath("$.code").value("UNSUPPORTED_MEDIA_TYPE"));
+        mvc.perform(post("/api/v1/auth/login").contentType("application/json").content("{invalid-json-with-credential"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
+    @Test void firewallRejectsUnsafePathWithProblemAndSanitizedAudit() throws Exception {
+        mvc.perform(get("/api/v1/auth/me;secret=never-log-this-path").header("X-Request-ID","firewall-test"))
+                .andExpect(status().isBadRequest()).andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        var event=db.queryForMap("SELECT * FROM security_events WHERE request_id='firewall-test'");
+        assertThat(event.get("reason_code")).isEqualTo("INVALID_REQUEST");
+        assertThat(json.writeValueAsString(event)).doesNotContain("never-log-this-path");
+    }
     private CatalogService.Root root(String uri) { return new CatalogService.Root(uri,CatalogService.Kind.LEXICON,uri); }
     private AuditIngestion.Event event(UserView actor,UUID sid,UUID id,Instant at,List<String> owners,String changes) {
         if("{}".equals(changes)) changes="{\"predicates\":[\"http://www.w3.org/2000/01/rdf-schema#label\"]}";
