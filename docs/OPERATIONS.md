@@ -3,7 +3,7 @@
 Generare chiavi in directory esclusa da Git: `sh scripts/generate-dev-secrets.sh ./secrets`.
 Conservare RSA privata e secret in storage persistente; non rigenerare al riavvio.
 Flyway esegue V1–V4 automaticamente. Il bootstrap CLI funziona anche senza web server:
-`java -jar target/lexo-auth-0.7.0-SNAPSHOT.jar create-admin --username nome.admin`.
+`java -jar target/lexo-auth-0.8.0-SNAPSHOT.jar create-admin --username nome.admin`.
 Richiede la stessa configurazione del servizio; password letta da console senza eco oppure stdin.
 La ripetizione, se esiste già un admin anche disabilitato, non crea un altro account.
 
@@ -215,3 +215,20 @@ use sig e key_ops solo verify. Certificati/URL extra non sono pubblicati nel JWK
 Configurazioni incompatibili impediscono l'avvio. Lo smoke `--rotation` verifica
 sovrapposizione e ritiro con chiavi sintetiche sul progetto sacrificabile; ritira
 subito quelle precedenti per provarne il rifiuto, senza attendere la scadenza.
+
+## Validazione anticipata — incremento 0.8.0
+
+La validazione DB viene eseguita prima della creazione dei bean ordinari, quindi
+prima di pool JDBC, Flyway e servizi. Verifica gli intervalli/relazioni di
+`lexo.database.*` e rifiuta connectTimeout/socketTimeout sia in spring.datasource.url
+(DB_URL) sia nell'eventuale spring.datasource.hikari.jdbc-url. Anche i nomi di
+parametro percent-encoded vengono riconosciuti. La configurazione deve quindi
+essere valida già prima del primo tentativo di connessione; TLS via sslmode resta
+ammesso. Non sono introdotte nuove variabili, migrazioni o API REST.
+
+Lo smoke avvia due processi temporanei con URL non ammessi verso un host inesistente:
+entrambi devono terminare con il messaggio fisso di preflight, senza avvio di
+Hikari/Flyway. I log completi vengono analizzati in memoria e non stampati.
+La suite di integrazione aggiunge un contesto PostgreSQL separato con access TTL60s
+per verificare la scadenza effettiva e il rinnovo via HTTP; `mvn verify` richiede
+circa un minuto aggiuntivo per questa prova, senza manipolare clock o ledger.

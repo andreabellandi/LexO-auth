@@ -1,11 +1,11 @@
-# Stato implementazione — incremento 0.7.0
+# Stato implementazione — incremento 0.8.0
 
 Data: 10 ottobre 2026. Richiesta utente: iniziare il backend; sviluppare solo LexO-auth,
 non modificare LexO-server. Repository nuovo in `/Users/andrea/NetBeansProjects/LexO-auth`.
 
 | Area | Stato | Consegna |
 |---|---|---|
-| Foundation | Implementata | Java21/Boot4.1.1, Maven, Flyway V1–V4, schema, configurazione validata, CLI admin, Docker/Compose/CI |
+| Foundation | Implementata | Java21/Boot4.1.1, Maven, Flyway V1–V4, schema, configurazione DB validata prima di pool/migrazioni, CLI admin, Docker/Compose/CI |
 | Identità | Primo incremento funzionante | Argon2id configurabile, throttling persistente/backoff, HMAC di stato indipendente, setup monouso, JWT RS256, JWKS, refresh/replay, sessioni e revoche reali, CSRF |
 | Utenti | Implementata | Quattro ruoli, CRUD, delete logica, password reset, If-Match, serializzazione ultimo admin |
 | Autorizzazione | Funzionante | Catalogo upsert/deactivate e sync completa atomica con staging/timeout/revisioni; grant/revoke, match esatto, ruolo live, ALL, filter batch |
@@ -26,8 +26,9 @@ non modificare LexO-server. Repository nuovo in `/Users/andrea/NetBeansProjects/
 - Applicare il nuovo [piano dello storico RDF opzionale](HISTORY_CONFIGURATION_PLAN.md)
   alla futura integrazione e alla matrice di deploy/test. Il flag risiederà in
   LexO-server, il cui adattamento resta fuori dal perimetro attualmente autorizzato.
-- Estendere la matrice di sicurezza HTTP, scadenze/revoche, guasti di rete
+- Estendere la matrice di sicurezza HTTP, scadenze idle/assolute, guasti di rete
   e limiti sotto carico; body/CORS/firewall e outage PostgreSQL locale sono coperti.
+  Access expiry/refresh reali e logout-all/reset/disable via HTTP ora verificati.
 - Export/anonimizzazione secondo policy privacy, cifratura/storage/promozione
   e obiettivi di recovery produzione; restore DB/chiavi in ambiente di prova verificato.
 - Benchmark della retention su grandi volumi e crash/restart durante la pulizia;
@@ -116,6 +117,23 @@ JWKS per attendere l'avvio del proxy ricreato; nessun retry delle mutazioni.
 La procedura documenta attese di scadenza e coordinamento; lo smoke usa solo fixture
 e ritira subito le vecchie chiavi per provarne il rifiuto. CI aggiornata ma NON_RUN
 da GitHub; rotazione multi-istanza e produzione non verificate. LexO-server invariato.
+
+## Ottavo incremento — 0.8.0
+
+Precedente commit: `2fe44ca`. Nessuna nuova route REST, migrazione, variabile o
+chiave. La validazione DB precede la creazione dei bean ordinari: timeout fuori
+intervallo o incompatibili e override connectTimeout/socketTimeout nella JDBC URL
+vengono respinti prima di pool/Flyway, anche nel JDBC URL specifico di Hikari.
+Aggiunti18 test:8 di avvio,9 integrazione HTTP (3 revoche,6 CSRF),1 scadenza reale
+con access TTL60s in contesto PostgreSQL separato. **144 test superati**
+(61 unitari/contratto,83 integrazione PostgreSQL18.6).
+Scadenza effettiva nega me/introspection; refresh produce nuovo jti e stesso sid.
+Logout-all/reset/disable revocano tutti i ledger e sessioni anche dopo rotazione
+refresh; rifiuti CSRF non consumano credenziali né invalidano la sessione.
+Build Docker e smoke completo PASS, inclusi due avvii negativi senza pool/migrazioni.
+Risorse di prova rimosse; stato e limiti in [TEST_REPORT.md](TEST_REPORT.md).
+CI include automaticamente lo smoke esteso; esecuzione GitHub NON_RUN.
+LexO-server invariato; piano dello storico opzionale ancora fuori implementazione.
 
 **LexO-auth completo: NO. Adattamento LexO-server completo: NO (fuori perimetro).
 Integrazione end-to-end verificata: NO.** L'incremento è verificato nel solo backend

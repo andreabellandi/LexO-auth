@@ -103,3 +103,12 @@ rigenerata dalla rotazione. I file rimangono esterni all'immagine/repository.
 Lo smoke `--rotation` esercita entrambi gli overlay reali, rinnovo token e ritiro
 delle credenziali precedenti; CI include anche retention e recovery dopo rotazione.
 La verifica GitHub e le rotazioni distribuite fra più istanze restano NON_RUN.
+
+## Incremento0.8.0
+
+Le configurazioni DB non ammesse sono respinte prima dell'inizializzazione di
+pool, migrazioni e servizi, inclusi gli override del JDBC URL specifici di Hikari.
+Il Compose base e gli overlay restano gli stessi. Lo smoke aggiunge due avvii
+negativi di processi sacrificabili; i controlli positivi di bootstrap, retention,
+rotazione e recovery continuano a essere eseguiti sullo stesso progetto di prova.
+La CI usa automaticamente questo smoke esteso; esecuzione remota ancora NON_RUN.

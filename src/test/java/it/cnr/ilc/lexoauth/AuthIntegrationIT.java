@@ -21,7 +21,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.ObjectMapper;
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -32,24 +31,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc(print=org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint.NONE)
 @org.springframework.test.context.ActiveProfiles("test")
 class AuthIntegrationIT {
-    private static PostgreSQLContainer container;
     private static final String TEMP="Temporary passphrase for tests 🔒";
     private static final String NEXT="Changed passphrase for tests 🔐";
     private static final String ROOT="https://example.org/lexicon/a";
     @DynamicPropertySource static void config(DynamicPropertyRegistry r) throws Exception {
-        String external=System.getenv("TEST_DB_URL");
-        if(external==null) {
-            container=new PostgreSQLContainer("postgres:18"); container.start();
-            r.add("spring.datasource.url",container::getJdbcUrl); r.add("spring.datasource.username",container::getUsername); r.add("spring.datasource.password",container::getPassword);
-        } else {
-            r.add("spring.datasource.url",()->external); r.add("spring.datasource.username",()->System.getenv("TEST_DB_USERNAME"));
-            r.add("spring.datasource.password",()->System.getenv().getOrDefault("TEST_DB_PASSWORD",""));
-        }
-        r.add("lexo.issuer",()->"http://localhost:8081"); r.add("lexo.audience",()->"lexo-server");
-        r.add("lexo.private-key-file",()->TestKeys.PRIVATE.toString()); r.add("lexo.active-kid",()->"test-key");
-        r.add("lexo.service-key-file",()->TestKeys.SERVICE.toString());r.add("lexo.security.state-key-file",()->TestKeys.STATE.toString()); r.add("lexo.allowed-origins",()->"http://localhost:3000");
-        r.add("lexo.cookie-secure",()->false);
-        r.add("lexo.retention.interval-ms",()->3600000);
+        AuthTestEnvironment.configure(r);
     }
     @Autowired BootstrapAdmin bootstrap;
     @Autowired JdbcTemplate db;
@@ -88,6 +74,71 @@ class AuthIntegrationIT {
         var setup=auth.login(name,TEMP,"127.0.0.1","test");
         auth.changePassword(identity.authenticate(setup.passwordChangeToken(),true),null,NEXT,"test");
         return auth.login(name,NEXT,"127.0.0.1","test");
+    }
+    private String sessionCsrf(String refresh) throws Exception {
+        var response=mvc.perform(get("/api/v1/auth/csrf").cookie(new Cookie("lexo_refresh",refresh)))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        return json.readTree(response.getContentAsString()).get("csrfToken").asText();
+    }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"logout-all","password-reset","disable"})
+    void A21_httpRevocationInvalidatesEveryAccessAndRefresh(String action) throws Exception {
+        String name="revocation."+action;
+        var user=create(name,Role.EDITOR,List.of());
+        var one=ordinary(name);
+        var rotated=auth.refresh(one.refresh(),"test");
+        var two=auth.login(name,NEXT,"127.0.0.2","test");
+        String firstCsrf=sessionCsrf(rotated.refresh()),secondCsrf=sessionCsrf(two.refresh());
+        if(action.equals("logout-all")) {
+            mvc.perform(post("/api/v1/auth/logout-all").header("Authorization","Bearer "+rotated.accessToken()))
+                    .andExpect(status().isNoContent());
+        } else if(action.equals("password-reset")) {
+            mvc.perform(post("/api/v1/users/"+user.id()+"/password-reset").header("Authorization","Bearer "+adminToken())
+                    .contentType("application/json").content(json.writeValueAsString(Map.of("temporaryPassword",TEMP))))
+                    .andExpect(status().isNoContent());
+        } else {
+            mvc.perform(patch("/api/v1/users/"+user.id()).header("Authorization","Bearer "+adminToken())
+                    .header("If-Match","\""+users.view(user.id()).version()+"\"")
+                    .contentType("application/json").content("{\"state\":\"DISABLED\"}"))
+                    .andExpect(status().isOk());
+        }
+        for(String bearer:List.of(one.accessToken(),rotated.accessToken(),two.accessToken())) {
+            mvc.perform(get("/api/v1/auth/me").header("Authorization","Bearer "+bearer)).andExpect(status().isUnauthorized());
+            mvc.perform(post("/api/v1/internal/tokens/introspect").header("Authorization","Bearer "+bearer)
+                    .header("X-LexO-Service-Key",Files.readString(TestKeys.SERVICE))).andExpect(status().isUnauthorized());
+        }
+        for(var pair:List.of(Map.entry(rotated.refresh(),firstCsrf),Map.entry(two.refresh(),secondCsrf)))
+            mvc.perform(post("/api/v1/auth/refresh").header("Origin","http://localhost:3000").header("X-CSRF-Token",pair.getValue())
+                    .cookie(new Cookie("lexo_refresh",pair.getKey()),new Cookie("XSRF-TOKEN",pair.getValue())))
+                    .andExpect(status().isUnauthorized());
+        assertThat(db.queryForObject("SELECT count(*) FROM sessions WHERE user_id=? AND revoked_at IS NULL",Long.class,user.id())).isZero();
+        assertThat(db.queryForObject("SELECT count(*) FROM access_tokens a JOIN sessions s ON s.id=a.session_id WHERE s.user_id=? AND a.revoked_at IS NULL",Long.class,user.id())).isZero();
+        assertThat(db.queryForObject("SELECT count(*) FROM refresh_tokens r JOIN sessions s ON s.id=r.session_id WHERE s.user_id=? AND r.revoked_at IS NULL",Long.class,user.id())).isZero();
+        assertThat(identity.authenticate(adminToken(),false).user().id()).isEqualTo(admin.user().id());
+    }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"missing-header","missing-cookie","mismatch","tampered","cross-site","other-session"})
+    void A39_invalidCookieRefreshDoesNotConsumeOrRevokeSession(String failure) throws Exception {
+        create("csrf.editor",Role.EDITOR,List.of());var login=ordinary("csrf.editor");
+        String csrf=sessionCsrf(login.refresh()),header=csrf,cookie=csrf;
+        if(failure.equals("missing-header")) header=null;
+        if(failure.equals("missing-cookie")) cookie=null;
+        if(failure.equals("mismatch")) cookie="mismatching-cookie";
+        if(failure.equals("tampered")) {
+            header=csrf.substring(0,csrf.indexOf('.')+1)+"invalid-mac";cookie=header;
+        }
+        if(failure.equals("other-session")) {
+            var other=auth.login("csrf.editor",NEXT,"127.0.0.2","test");header=sessionCsrf(other.refresh());cookie=header;
+        }
+        var request=post("/api/v1/auth/refresh").header("Origin","http://localhost:3000")
+                .cookie(new Cookie("lexo_refresh",login.refresh()));
+        if(header!=null) request.header("X-CSRF-Token",header);
+        if(cookie!=null) request.cookie(new Cookie("XSRF-TOKEN",cookie));
+        if(failure.equals("cross-site")) request.header("Sec-Fetch-Site","cross-site");
+        mvc.perform(request).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("CSRF_INVALID"));
+        assertThat(db.queryForObject("SELECT used_at FROM refresh_tokens WHERE token_hash=?",Timestamp.class,it.cnr.ilc.lexoauth.security.Secrets.hash(login.refresh()))).isNull();
+        assertThat(identity.authenticate(login.accessToken(),false).user().username()).isEqualTo("csrf.editor");
+        assertThat(auth.refresh(login.refresh(),"test").accessToken()).isNotBlank();
     }
     @Test void A01_A02_migrationAndIdempotentBootstrap() {
         assertThat(bootstrap.create("other.admin",TEMP)).isFalse();

@@ -1,4 +1,52 @@
-# Rapporto verifiche — 10 ottobre 2026, incremento0.7.0
+# Rapporto verifiche — 10 ottobre 2026, incremento0.8.0
+
+Ottavo incremento: `mvn clean verify` **PASS**,144 test,0 errori,0 fallimenti,
+0 saltati:16 CoreSecurityTest,8 DatabaseStartupValidationTest,3 DatabaseSettingsTest,
+3 SecuritySettingsTest,14 TokenRotationTest,1 OpenApiContractTest,
+3 RetentionSettingsTest,6 RequestBodyLimitTest,7 HttpSecurityBoundaryTest,
+82 AuthIntegrationIT,1 TokenExpiryIT. Temurin21/macOS arm64, PostgreSQL18.6 via
+Testcontainers, cache Maven isolata. Nessun DB condiviso/GraphDB; LexO-server invariato.
+
+18 nuove verifiche:
+
+- 8 startup: URL principale socket/connect e percent-encoded, URL Hikari alternativo
+  respinti prima di inizializzare bean che potrebbero aprire connessioni;3 timeout
+  zero/incompatibili bloccati nella stessa fase; default/TLS ammessi.
+- 3 scenari A21 via HTTP: logout-all, password reset e disable, due sessioni e
+  catena refresh già ruotata. Tutti gli access (incluso quello precedente al refresh)
+  negati da me/introspection, refresh correnti negati, zero ledger/sessioni non
+  revocati dell'utente e sessione dell'admin ancora valida.
+- 6 scenari CSRF refresh: header mancante, cookie mancante, double-submit diverso,
+  MAC alterato, Sec-Fetch-Site cross-site e CSRF firmato per un'altra sessione.
+  Ogni richiesta403 CSRF_INVALID lascia il refresh non consumato e il JWT valido;
+  rinnovo successivo legittimo ancora possibile.
+- A17 con clock reale: TTL configurato60s, JWT/ledger emessi dal servizio, nessuna
+  manipolazione di timestamp o clock. Prima scadenza me/introspection200, dopo
+  scadenza401; refresh HTTP valido emette nuovo jti, stesso sid, nuova credenziale
+  refresh e access nuovo utilizzabile. Access precedente ancora negato.
+
+Build Docker0.8.0 PASS. Compose `lexo-auth-eighth-test` su loopback18081: smoke
+completo PASS. Due processi separati con URL principale/Hikari non ammessi verso
+`unreachable.invalid` terminano con il messaggio fisso di preflight; nessun log di
+avvio Hikari/Flyway. I log negativi sono analizzati in memoria, senza stamparli.
+Superati bootstrap/setup/login/CSRF, proxy, body/CORS, presenza/profilo/audit,
+retention, riavvio, logout, rotazione RSA/service, restore, outage503 e replay.
+Container/network/volume di prova rimossi. Log:
+`/private/tmp/lexo-auth-eighth-{verify,build,smoke,cleanup}.log`.
+Python/JSON syntax, Compose config, contratto OpenAPI0.8.0 e `git diff --check`: PASS.
+Verifica finale ripetuta:8 test di avvio,1 contratto OpenAPI e1 TokenExpiryIT PASS.
+Il confronto delle credenziali refresh usa un esito booleano per non esporle
+in un eventuale messaggio di fallimento dell'asserzione.
+
+La suite aggiunge circa un minuto per la scadenza effettiva; i contesti usano
+container distinti, mentre TEST_DB_URL indica sempre solo un database sacrificabile
+esplicitamente fornito e troncato. Primo tentativo fermato da un errore di dichiarazione
+Java nei nuovi test; corretto prima della verifica completa positiva.
+Nessuna nuova API REST/migrazione/segreto. CI esegue automaticamente lo smoke esteso,
+ma GitHub NON_RUN. Scadenze idle/assolute, matrice HTTP completa, carico, kill durante
+refresh/ingest e altri residui rimangono da verificare; release v1 incompleta.
+
+## Evidenze del settimo incremento — 0.7.0
 
 Settimo incremento: `mvn clean verify` **PASS**, 126 test,0 errori,0 fallimenti,
 0 saltati: 16 CoreSecurityTest,3 DatabaseSettingsTest,3 SecuritySettingsTest,
@@ -236,10 +284,10 @@ PARZIALE indica che solo una parte del criterio originale è presente/eseguita.
 | A14 | PASS locale | Firma alterata, alg none e HS256 con pubblica RSA come segreto negati; solo RS256 |
 | A15 | PARZIALE | Claim/header12 casi errati negati; estendere matrice HTTP e claim mancanti |
 | A16 | PASS locale | JWT firmato ma jti non nel ledger negato |
-| A17 | NOT_RUN | Scadenza access reale + refresh da aggiungere |
+| A17 | PASS locale | Scadenza reale TTL60s, access precedente negato, refresh via HTTP con nuovo jti/stesso sid |
 | A18,A19 | PASS locale | Due refresh concorrenti, replay revoca committata, logout una sessione conserva l'altra |
 | A20 | NOT_RUN | Chiamata post-logout su LexO-server fuori perimetro |
-| A21 | PARZIALE | Password reset revoca tutte; logout-all/disable HTTP da estendere |
+| A21 | PASS locale | Logout-all/password reset/disable HTTP revocano tutte sessioni/access/refresh, incluso access precedente alla rotazione |
 | A22 | PASS locale | Tutti i jti non scaduti coperti da paginazione; cursor firmati/tamper e revoca all verificati |
 | A23–A30 | PARZIALE | URI esatte/fragment, grant atomici/idempotenti, revoca e cambio ruolo live, catalogo inattivo, ALL, admin globale; estendere matrice completa |
 | A31 | PARZIALE | PASS lato Auth: outage PostgreSQL reale503 e recupero senza riavvio Auth; indisponibilità auth/rete e comportamento LexO-server NOT_RUN |
@@ -248,7 +296,7 @@ PARZIALE indica che solo una parte del criterio originale è presente/eseguita.
 | A34,A35,A36 | PARZIALE | Online globale anche VIEWER senza URI e revoca; sequenza completa heartbeat/finestra da estendere |
 | A37 | PASS locale | Users/global audit/storico altrui negati ai normali, propria history ammessa; privata RSA esclusa da JWKS |
 | A38 | PASS locale | Versione obsoleta rifiutata senza lost update |
-| A39 | PARZIALE | CSRF mancante negato, firmato valido accettato; matrice cross-site completa da aggiungere |
+| A39 | PARZIALE | Header/cookie/MAC/Fetch Metadata/sid invalidi negati su refresh senza consumo/revoca; Origin/CORS coperti, estendere altre azioni cookie |
 | A40 | PASS locale | Staging non modifica catalogo; timeout ABORTED persistito senza deattivazioni; completamento atomico/idempotente |
 | L24,L25,L27,L28,L29 (lato auth) | PASS locale | Deduplica canonica, conflitto rollback batch, redazione READ ALL, attore DELETED, redazione secret/troncamento64KiB |
 | L01–L35 (end-to-end) | NOT_RUN | Nessun LexO-server/GraphDB; outbox e consegna reale non verificati |

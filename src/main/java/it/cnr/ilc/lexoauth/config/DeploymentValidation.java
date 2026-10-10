@@ -6,8 +6,7 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class DeploymentValidation {
-    public DeploymentValidation(AuthProperties properties,Environment env,DatabaseProperties database) {
-        database.validateJdbcUrl(env.getProperty("spring.datasource.url",""));
+    public DeploymentValidation(AuthProperties properties,Environment env) {
         boolean development=env.acceptsProfiles(Profiles.of("dev","test"));
         boolean production=env.acceptsProfiles(Profiles.of("prod"));
         if((!development || production) && !properties.cookieSecure())

@@ -95,6 +95,7 @@ def main():
     if count != "0":
         raise RuntimeError("Smoke test requires an empty disposable database")
     print("PASS fresh schema; no default users", flush=True)
+    startup_validation(compose, root)
     temporary = "Temporary smoke passphrase " + secrets.token_urlsafe(24)
     password = "Changed smoke passphrase " + secrets.token_urlsafe(24)
     for _ in range(2):
@@ -195,6 +196,21 @@ def main():
     elif args.recovery:
         recovery(command, compose, environment, internal, public, jar, base, password, public_keys)
     print("COMPOSE SMOKE PASSED (LexO-auth only; PostgreSQL18)", flush=True)
+
+
+def startup_validation(compose, root):
+    # These URLs contain no credentials. Each process must fail before Hikari/Flyway,
+    # including the Hikari-specific override which can supersede the main DB URL.
+    for property_name in ("spring.datasource.url", "spring.datasource.hikari.jdbc-url"):
+        result = subprocess.run(compose + ["run", "--rm", "-T", "--no-deps", "lexo-auth",
+            "--" + property_name + "=jdbc:postgresql://unreachable.invalid/auth?socketTimeout=0"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=root, timeout=25)
+        output = result.stdout + result.stderr
+        if result.returncode == 0 or "Configure database timeouts through DB_*" not in output:
+            raise RuntimeError("Unsafe database URL was not rejected by startup preflight")
+        if "HikariPool" in output or "org.flywaydb" in output:
+            raise RuntimeError("Database initialization ran before startup preflight")
+    print("PASS invalid main/Hikari JDBC URLs fail before pool/migration initialization", flush=True)
 
 
 @contextmanager
