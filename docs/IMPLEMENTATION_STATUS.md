@@ -1,11 +1,11 @@
-# Stato implementazione — incremento 0.12.0
+# Stato implementazione — incremento 0.13.0
 
 Data: 10 ottobre 2026. Richiesta utente: iniziare il backend; sviluppare solo LexO-auth,
 non modificare LexO-server. Repository nuovo in `/Users/andrea/NetBeansProjects/LexO-auth`.
 
 | Area | Stato | Consegna |
 |---|---|---|
-| Foundation | Implementata | Java21/Boot4.1.1, Maven, Flyway V1–V5, schema, configurazione DB validata prima di pool/migrazioni, CLI admin, Docker/Compose/CI |
+| Foundation | Implementata | Java21/Boot4.1.1, Maven, Flyway V1–V6, creazione DB locale, installazione web/API monouso, schema, configurazione DB validata prima di pool/migrazioni, CLI admin, Docker/Compose/CI |
 | Identità | Funzionante | Argon2id configurabile, throttling persistente/backoff, HMAC di stato indipendente, setup monouso, JWT RS256, JWKS, refresh/replay, sessioni e revoche reali, CSRF; rifiuti claim/header JWT verificati via HTTP |
 | Utenti | Implementata e verificata via HTTP | Quattro ruoli, CRUD/ETag, filtri username/ruolo/stato e paginazione coerente, validazione uniforme, delete logica/idempotente, password reset, If-Match concorrente, serializzazione ultimo admin |
 | Autorizzazione | Verificata lato Auth | Catalogo upsert/deactivate e sync completa atomica con staging/timeout/revisioni; matrice4 ruoli/5 operazioni, grant/revoke, match esatto, ruolo live, ALL, filter batch |
@@ -216,3 +216,20 @@ Verifiche Docker e limiti in [TEST_REPORT.md](TEST_REPORT.md). LexO-server invar
 **LexO-auth completo: NO. Adattamento LexO-server completo: NO (fuori perimetro).
 Integrazione end-to-end verificata: NO.** L'incremento è verificato nel solo backend
 Auth e nel suo deploy locale; non è un rilascio v1 pronto alla produzione.
+
+## Tredicesimo incremento — 0.13.0
+
+Database PostgreSQL locale mancante creato prima di pool/Flyway con lock condiviso
+e owner applicativo; possibile credenziale CREATEDB separata. DB esistente
+riutilizzato senza DDL; errori non relativi a DB assente interrompono l’avvio.
+V6 conserva stato installazione, hash/scadenza del codice e marcatore completato.
+Prima installazione tramite due API e pagina `/install.html`, codice locale0600
+monouso/scadente, CSRF/CORS, limite IP persistente e creazione admin/audit/chiusura
+atomica. CLI create-admin compatibile; rinnovo locale renew-installation-code.
+Quattro ruoli invariati, nessuna utenza o password predefinita.
+[Procedura e requisiti PostgreSQL](FIRST_INSTALLATION.md).
+
+Verifiche finali:369 test PASS (84 unitari/contratto,285 PostgreSQL/HTTP),
+Docker multistage e smoke Compose completo PASS con creazione DB, installazione
+REST, restart, rotazione, restore e outage. Modulo web verificato nel browser.
+Codice scaduto durante attesa del lock respinto tramite clock_timestamp().

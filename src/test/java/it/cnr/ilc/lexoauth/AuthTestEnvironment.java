@@ -15,6 +15,8 @@ final class AuthTestEnvironment {
             r.add("spring.datasource.url",()->external);r.add("spring.datasource.username",()->System.getenv("TEST_DB_USERNAME"));
             r.add("spring.datasource.password",()->System.getenv().getOrDefault("TEST_DB_PASSWORD",""));
         }
+        r.add("lexo.installation.enabled",()->false);
+        r.add("lexo.database.provisioning.enabled",()->false);
         r.add("lexo.issuer",()->"http://localhost:8081");r.add("lexo.audience",()->"lexo-server");
         r.add("lexo.private-key-file",()->TestKeys.PRIVATE.toString());r.add("lexo.active-kid",()->"test-key");
         r.add("lexo.service-key-file",()->TestKeys.SERVICE.toString());r.add("lexo.security.state-key-file",()->TestKeys.STATE.toString());

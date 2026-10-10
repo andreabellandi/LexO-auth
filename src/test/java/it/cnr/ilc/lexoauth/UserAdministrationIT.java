@@ -40,6 +40,7 @@ class UserAdministrationIT {
     String bearer;
     @BeforeEach void reset() {
         db.execute("TRUNCATE request_limits,users,resource_catalog,user_resources,sessions,refresh_tokens,access_tokens,password_change_challenges,login_attempts,resource_sync_runs,resource_sync_items,audit_events,security_events CASCADE");
+        db.update("INSERT INTO installation_state(id) VALUES(true)");
         assertThat(bootstrap.create("admin.one",TEMP)).isTrue();bearer=ordinary("admin.one").accessToken();
         admin=identity.authenticate(bearer,false);
         catalog.upsert(List.of(new CatalogService.Root(ROOT,CatalogService.Kind.LEXICON,"Administration fixture")),"admin-test");

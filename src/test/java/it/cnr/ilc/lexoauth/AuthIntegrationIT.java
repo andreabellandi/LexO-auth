@@ -37,6 +37,7 @@ class AuthIntegrationIT {
     @DynamicPropertySource static void config(DynamicPropertyRegistry r) throws Exception {
         AuthTestEnvironment.configure(r);
     }
+    @Autowired it.cnr.ilc.lexoauth.config.InstallationProperties installationSettings;
     @Autowired BootstrapAdmin bootstrap;
     @Autowired JdbcTemplate db;
     @Autowired AuthService auth;
@@ -64,6 +65,7 @@ class AuthIntegrationIT {
     LiveIdentity.Principal admin;
     @BeforeEach void reset() {
         db.execute("TRUNCATE request_limits,users,resource_catalog,user_resources,sessions,refresh_tokens,access_tokens,password_change_challenges,login_attempts,resource_sync_runs,resource_sync_items,audit_events,security_events CASCADE");
+        db.update("INSERT INTO installation_state(id) VALUES(true)");
         assertThat(bootstrap.create("admin.one",TEMP)).isTrue();
         var setup=auth.login("admin.one",TEMP,"127.0.0.1","test");
         auth.changePassword(identity.authenticate(setup.passwordChangeToken(),true),null,NEXT,"test");
@@ -1086,7 +1088,7 @@ class AuthIntegrationIT {
     @Test void loginPrincipalAndIpAggregatesPreventRotationBypass() {
         var reduced=new it.cnr.ilc.lexoauth.security.PersistentLimits(db,secrets,
                 new it.cnr.ilc.lexoauth.config.SecurityProperties(TestKeys.STATE,19456,2,1,5,5,5,900,900,1,30,60,5,900,120,60),
-                new LocalAudit(db,json,new CanonicalJson(json),new AuditSanitizer(json)),transactions);
+                new LocalAudit(db,json,new CanonicalJson(json),new AuditSanitizer(json)),transactions,installationSettings);
         var tx=new org.springframework.transaction.support.TransactionTemplate(transactions);
         for(int i=0;i<5;i++) { int n=i;tx.executeWithoutResult(status->reduced.loginFailure(reduced.loginWindow("rotating.user","192.0.2."+(n+1)))); }
         tx.executeWithoutResult(status->assertThat(reduced.loginWindow("rotating.user","198.51.100.1").retryAfter()).isPositive());
@@ -1095,7 +1097,7 @@ class AuthIntegrationIT {
     }
     @Test void independentLimitInstancesSerializeConcurrentAttemptsAndPersist() throws Exception {
         var other=new it.cnr.ilc.lexoauth.security.PersistentLimits(db,secrets,securitySettings,
-                new LocalAudit(db,json,new CanonicalJson(json),new AuditSanitizer(json)),transactions);
+                new LocalAudit(db,json,new CanonicalJson(json),new AuditSanitizer(json)),transactions,installationSettings);
         try(var executor=Executors.newFixedThreadPool(8)) {
             var barrier=new CyclicBarrier(8);List<Future<String>> pending=new ArrayList<>();
             for(int i=0;i<8;i++) { int n=i;pending.add(executor.submit(()->{
@@ -1233,7 +1235,7 @@ class AuthIntegrationIT {
     }
     private Map<String,Integer> customRetention(it.cnr.ilc.lexoauth.config.RetentionProperties settings) {
         return new org.springframework.transaction.support.TransactionTemplate(transactions).execute(status->
-                new it.cnr.ilc.lexoauth.operations.RetentionService(db,settings,securitySettings).clean());
+                new it.cnr.ilc.lexoauth.operations.RetentionService(db,settings,securitySettings,installationSettings).clean());
     }
     @Test void retentionDeletesOnlyExpiredAuditAndPreservesLateDelivery() {
         UUID old=retentionEvent("25 months","25 months");

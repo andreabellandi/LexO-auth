@@ -14,7 +14,8 @@ class DatabaseStartupValidationTest {
     private final AtomicInteger initializations=new AtomicInteger();
     private ApplicationContextRunner runner() {
         return new ApplicationContextRunner().withBean("initializations",AtomicInteger.class,()->initializations)
-                .withUserConfiguration(DatabaseStartupValidation.class,NetworkInitializer.class);
+                .withUserConfiguration(DatabaseStartupValidation.class,NetworkInitializer.class)
+                .withPropertyValues("lexo.database.provisioning.enabled=false");
     }
     @Configuration(proxyBeanMethods=false)
     static class NetworkInitializer {

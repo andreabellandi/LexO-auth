@@ -2,8 +2,9 @@
 
 Generare chiavi in directory esclusa da Git: `sh scripts/generate-dev-secrets.sh ./secrets`.
 Conservare RSA privata e secret in storage persistente; non rigenerare al riavvio.
-Flyway esegue V1–V5 automaticamente. Il bootstrap CLI funziona anche senza web server:
-`java -jar target/lexo-auth-0.12.0-SNAPSHOT.jar create-admin --username nome.admin`.
+Il preflight crea il DB locale mancante se autorizzato; Flyway esegue V1–V6 automaticamente.
+[Prima installazione, credenziali DB e codice temporaneo](FIRST_INSTALLATION.md). Il bootstrap CLI funziona anche senza web server:
+`java -jar target/lexo-auth-0.13.0-SNAPSHOT.jar create-admin --username nome.admin`.
 Richiede la stessa configurazione del servizio; password letta da console senza eco oppure stdin.
 La ripetizione, se esiste già un admin anche disabilitato, non crea un altro account.
 

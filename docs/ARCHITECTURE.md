@@ -52,3 +52,10 @@ sanificati; controlla l'esclusione dei browser dai servizi interni prima di acce
 un preflight. Anche il firewall HTTP usa il contratto problem. Guasti inattesi
 intercettabili sono convertiti in500 o503 senza messaggi di eccezione/payload;
 un guasto del DB audit non può rendere ammessa una richiesta già negata.
+
+Dal0.13.0 un preflight crea il DB locale assente prima di pool/Flyway, usando un
+lock PostgreSQL di sessione sul DB di manutenzione e owner applicativo. V6
+conserva lo stato permanente della prima installazione. Il codice locale privato
+è separato dalle credenziali normali: frontend/API possono creare il primo admin
+una sola volta. Il lock globale admin serializza web e CLI; admin/audit/chiusura
+sono una transazione, scadenza valutata dopo il lock con clock_timestamp().

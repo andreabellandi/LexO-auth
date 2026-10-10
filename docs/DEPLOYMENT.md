@@ -149,3 +149,12 @@ La configurazione del deploy rimane quella esistente. Lo smoke aggiunge una
 sequenza HTTP reale di grant, cambio ruolo e revoca sul JWT già emesso, e la CI
 la esegue automaticamente con gli stessi argomenti. Build0.10.0 e smoke completo
 locale PASS; esecuzione GitHub, Server/GraphDB e deploy produzione NON_RUN.
+
+## Incremento0.13.0 — database e installazione
+
+Compose inizializza il solo DB postgres; LexO-auth crea DB_NAME con il login
+configurato prima di Flyway. Il volume installation_data conserva il codice
+privato tra avvii e comandi CLI. Il proxy espone soltanto le tre risorse statiche
+di installazione e le API pubbliche; CSP permette script/CSS/connect dello stesso
+host senza contenuti inline. Le API interne/Actuator rimangono escluse.
+[Procedura JAR/Compose/frontend e ruoli PostgreSQL](FIRST_INSTALLATION.md).

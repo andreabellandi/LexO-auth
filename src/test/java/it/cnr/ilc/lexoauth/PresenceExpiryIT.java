@@ -30,6 +30,7 @@ class PresenceExpiryIT {
     @Autowired MockMvc mvc;
     @Test void actualIdleThresholdKeepsIconAndHeartbeatDoesNotResetActivity() throws Exception {
         db.execute("TRUNCATE request_limits,users,resource_catalog,user_resources,sessions,refresh_tokens,access_tokens,password_change_challenges,login_attempts,resource_sync_runs,resource_sync_items,audit_events,security_events CASCADE");
+        db.update("INSERT INTO installation_state(id) VALUES(true)");
         String temporary="Temporary presence expiry fixture 🔒",password="Changed presence expiry fixture 🔐";
         assertThat(bootstrap.create("presence.admin",temporary)).isTrue();
         var setup=auth.login("presence.admin",temporary,"127.0.0.1","test");

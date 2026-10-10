@@ -110,3 +110,11 @@ restano vincolanti anche durante la sovrapposizione; cambiare chiavi non riattiv
 una sessione revocata. La state key conservata mantiene CSRF, cursor e pseudonimi.
 Test crittografici espliciti respingono JWT senza firma e HS256 firmati usando
 come segreto il materiale della pubblica RSA (algorithm confusion).
+
+Dal0.13.0 la prima installazione utilizza un codice casuale locale di256 bit,
+hash SHA-256 in DB, file0600 e scadenza. Header dedicato, CSRF anonimo e Origin
+consentito; limiti persistenti per IP. La creazione del primo admin, l’audit e
+il marcatore permanente sono atomici. Il codice non è una service key né un
+JWT e non concede accesso alle API ordinarie. Nessun ruolo/password INSTALLER.
+La creazione DB è limitata a host esplicitamente consentiti, con identificatori
+quotati dal server; credentiali di provisioning separate facoltative.

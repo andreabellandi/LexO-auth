@@ -98,9 +98,27 @@ def main():
     startup_validation(compose, root)
     temporary = "Temporary smoke passphrase " + secrets.token_urlsafe(24)
     password = "Changed smoke passphrase " + secrets.token_urlsafe(24)
+    if not public("/api/v1/auth/installation/status")["installationRequired"]:
+        raise RuntimeError("A fresh database must require installation")
+    public("/install.html")
+    public("/installation.js")
+    public("/installation.css")
+    code = command(["exec", "-T", "lexo-auth", "cat", "/var/lib/lexo-auth/installation/code"]).strip()
+    csrf = public("/api/v1/auth/csrf")["csrfToken"]
+    created = public("/api/v1/auth/installation/administrator", "POST",
+                     {"username": "smoke.admin", "password": temporary}, csrf=csrf, expected=201,
+                     headers={"X-LexO-Installation-Token": code})
+    if created["role"] != "ADMINISTRATOR" or not created["mustChangePassword"] or "accessToken" in created:
+        raise RuntimeError("Installation must create only a temporary-password administrator")
+    public("/api/v1/auth/installation/administrator", "POST", {"username": "second.admin", "password": temporary},
+           csrf=csrf, expected=409, headers={"X-LexO-Installation-Token": code})
+    if public("/api/v1/auth/installation/status")["installationRequired"]:
+        raise RuntimeError("Completed installation must remain closed")
+    command(["exec", "-T", "lexo-auth", "test", "!", "-e", "/var/lib/lexo-auth/installation/code"])
+    code = None
     for _ in range(2):
         command(["run", "--rm", "-T", "lexo-auth", "create-admin", "--username", "smoke.admin"], temporary + "\n")
-    print("PASS idempotent CLI bootstrap", flush=True)
+    print("PASS first-admin REST installation, code consumed, static page and idempotent CLI", flush=True)
     csrf = public("/api/v1/auth/csrf")["csrfToken"]
     setup = public("/api/v1/auth/login", "POST", {"username": "smoke.admin", "password": temporary}, csrf=csrf)
     if "accessToken" in setup or not setup.get("passwordChangeRequired"):

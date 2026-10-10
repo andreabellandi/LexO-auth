@@ -14,13 +14,17 @@ public class DatabaseStartupValidation {
         return beanFactory->{
             var binder=Binder.get(environment);
             var properties=binder.bindOrCreate("lexo.database",DatabaseProperties.class);
+            var provisioning=binder.bindOrCreate("lexo.database.provisioning",DatabaseProvisioningProperties.class);
             try(var factory=Validation.buildDefaultValidatorFactory()) {
                 if(!factory.getValidator().validate(properties).isEmpty())
                     throw new IllegalStateException("Invalid database timeout configuration");
+                if(!factory.getValidator().validate(provisioning).isEmpty())
+                    throw new IllegalStateException("Invalid database creation configuration");
             }
             properties.validateJdbcUrl(environment.getProperty("spring.datasource.url",""));
             // Hikari can have a separate JDBC URL, overriding spring.datasource.url.
             properties.validateJdbcUrl(binder.bind("spring.datasource.hikari.jdbc-url",String.class).orElse(""));
+            DatabaseProvisioner.provision(environment,properties,provisioning);
         };
     }
 }

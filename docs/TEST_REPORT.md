@@ -1,4 +1,62 @@
-# Rapporto verifiche — 10 ottobre 2026, incremento0.12.0
+# Rapporto verifiche — 10 ottobre 2026, incremento0.13.0
+
+Tredicesimo incremento: `mvn clean verify` finale **369 test PASS** (84 unitari/
+contratto e285 integrazione),0 errori/fallimenti/saltati, Temurin21/macOS arm64,
+PostgreSQL18 tramite Testcontainers.179 AuthIntegrationIT,71 UserAdministrationIT,
+7 DatabaseProvisioningIT,26 InstallationIT e2 prove reali di scadenza/presenza.
+Verifica iniziale368 PASS; aggiunto poi il caso di scadenza sotto lock.
+
+Nuovi controlli:18 unitari sul provisioning,7 PostgreSQL sul database e25 sulla
+prima installazione HTTP/servizio, più1 scadenza sotto lock:
+
+- Preflight prima dei bean e Flyway: DB assente creato e6 migrazioni, secondo
+  avvio senza migrazioni. Login CREATEDB senza superuser, proprietario corretto,
+  riavvio con CREATEDB rimosso; credenziale distinta da file e owner applicativo.
+- CREATEDB assente/errore42501, password applicativa errata/28P01, errori
+  sanificati senza cause; due avvii concorrenti e URL Hikari prevalente.
+- Host locali IPv4/IPv6, porta/TLS conservati, host Docker ammesso esplicitamente;
+  host remoti/URL ambigui/credenziali/query che cambiano destinazione rifiutati;
+  provisioning disattivato senza connessioni.
+- Codice casuale locale0600 con hash/scadenza DB; status contiene soltanto il
+  booleano. Creazione201/Location/ETag, ADMINISTRATOR/mustChangePassword,
+  nessun JWT/sessione/segreto, file consumato e marcatore completato.
+- Codici assenti/malformati/errati/scaduti, rinnovo e invalidazione vecchio
+  codice, restart che conserva la scadenza e sostituzione di quello scaduto.
+- CSRF/origine/Fetch Metadata, CORS header limitato alle sole API installazione;
+  dati/campi riservati/coercizioni rifiutati, rollback collisione username.
+- Due POST concorrenti e POST/CLI concorrenti: un admin e un audit. Admin
+  disabilitato/DELETED non riapre l’installazione; upgradeV5 con adminDELETED
+  chiuso daV6. Codice inutilizzabile come credenziale utente/servizio.
+- Limite persistente IP, Retry-After, restart e secondo IP; audit senza codice/
+  password/CSRF. File pubblico/symlink rifiutati senza riscrivere il target.
+- Risorse statiche installazione pubbliche, altre route chiuse; login con primo
+  cambio obbligatorio e successivo accesso amministrativo ordinario.
+
+Build Docker multistage iniziale e finale **PASS**; Compose isolato con PostgreSQL
+inizializzato con il solo DB di manutenzione: LexO-auth ha creato il DB applicativo
+prima di Flyway. Pagina `/install.html` aperta nel browser: script/CSS e fetch
+status funzionanti, modulo con codice/nome/password visibile. Flusso completo
+REST verificato con code/cookie/header in memoria, senza stamparli.
+Smoke completo iniziale e finale **PASS**: installazione201, riuso409, file eliminato,
+CLI idempotente, password-change/login/JWKS, autorizzazione/presenza/utenti,
+body/CORS, retention, restart e logout, overlap/ritiro RSA e service key,
+backup/restore di tutte le tabelle (inclusa installation_state), outagePostgreSQL
+503/readinessDOWN/livenessUP e recupero, replayrefresh. Volumi sacrificabili rimossi.
+
+Le correzioni iniziali hanno riguardato fixture MockMvc con header/cookie duplicati,
+cast SQL di test e copia della lista CORS; suite mirata finale32 integrazione PASS.
+La revisione finale usa clock_timestamp() dopo acquisizione del lock, evitando
+che now() conservi l’istante iniziale della transazione per un codice appena scaduto.
+
+Sintassi Python/JSON, corrispondenza OpenAPI/route, Compose config e
+`git diff --check`: PASS. Guida JAR/Compose/frontend aggiornata.
+
+LexO-server invariato. Non installato/configurato un PostgreSQL di produzione,
+nessun DB condiviso modificato, nessun frontend esterno o GraphDB adattato.
+Rimangono i limiti/perimetri del rapporto precedente e dello stato implementazione.
+
+## Rapporto precedente — 0.12.0
+
 
 Dodicesimo incremento: `mvn clean verify` **PASS**,318 test,0 errori,0 fallimenti,
 0 saltati:66 unitari/contratto,179 AuthIntegrationIT,71 UserAdministrationIT,

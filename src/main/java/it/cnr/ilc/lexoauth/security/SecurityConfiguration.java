@@ -34,7 +34,12 @@ public class SecurityConfiguration {
         cors.setAllowedMethods(List.of("GET","POST","PATCH","DELETE","OPTIONS"));
         cors.setAllowedHeaders(List.of("Authorization","Content-Type","X-CSRF-Token","X-Request-ID","If-Match"));
         cors.setExposedHeaders(List.of("X-Request-ID","ETag","Retry-After"));
-        var source=new UrlBasedCorsConfigurationSource(); source.registerCorsConfiguration("/api/v1/**",cors);
+        var source=new UrlBasedCorsConfigurationSource();
+        var setupCors=new CorsConfiguration(cors);
+        var setupHeaders=new ArrayList<>(cors.getAllowedHeaders());setupHeaders.add("X-LexO-Installation-Token");
+        setupCors.setAllowedHeaders(setupHeaders);
+        source.registerCorsConfiguration("/api/v1/auth/installation/**",setupCors);
+        source.registerCorsConfiguration("/api/v1/**",cors);
         var corsFilter=new org.springframework.web.filter.CorsFilter(source);
         corsFilter.setCorsProcessor(new ProblemCorsProcessor(mapper));
         http.cors(c->c.disable()).addFilterAt(corsFilter,org.springframework.web.filter.CorsFilter.class).csrf(c->c.disable())
@@ -44,6 +49,8 @@ public class SecurityConfiguration {
                         .accessDeniedHandler((req,res,ex)->Problems.write(req,res,403,"FORBIDDEN",mapper)))
                 .authorizeHttpRequests(c->c
                         .requestMatchers("/.well-known/jwks.json","/actuator/health/liveness","/actuator/health/readiness").permitAll()
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,"/install.html","/installation.js","/installation.css","/api/v1/auth/installation/status").permitAll()
+                        .requestMatchers(org.springframework.http.HttpMethod.POST,"/api/v1/auth/installation/administrator").permitAll()
                         .requestMatchers("/api/v1/auth/csrf","/api/v1/auth/login","/api/v1/auth/refresh","/api/v1/auth/logout").permitAll()
                         .requestMatchers("/api/v1/internal/tokens/introspect","/api/v1/internal/authorization/check","/api/v1/internal/authorization/filter",
                                 "/api/v1/internal/resources/upsert","/api/v1/internal/resources/deactivate","/api/v1/internal/tokens/revoked",
@@ -64,7 +71,8 @@ public class SecurityConfiguration {
                             throws IOException,ServletException {
                         String path=req.getRequestURI(); boolean internal=path.startsWith("/api/v1/internal/") || path.equals("/actuator/prometheus");
                         if(path.equals("/api/v1/internal/tokens/introspect") && req.getMethod().equals("POST")) metrics.introspection();
-                        boolean optional=Set.of("/api/v1/auth/csrf","/api/v1/auth/login","/api/v1/auth/refresh","/api/v1/auth/logout").contains(path);
+                        boolean optional=Set.of("/api/v1/auth/csrf","/api/v1/auth/login","/api/v1/auth/refresh","/api/v1/auth/logout",
+                                "/api/v1/auth/installation/status","/api/v1/auth/installation/administrator").contains(path);
                         try {
                             if(internal && (req.getHeader("Origin")!=null || req.getHeader("Sec-Fetch-Site")!=null
                                     || !secrets.validServiceKey(req.getHeader("X-LexO-Service-Key")))) throw new ApiException(401,"INVALID_SERVICE_KEY");

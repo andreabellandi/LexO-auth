@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Prima installazione · LexO-auth</title>
+  <link rel="stylesheet" href="/installation.css">
+  <script src="/installation.js" defer></script>
+</head>
+<body>
+<main>
+  <p class="brand">LexO-auth</p>
+  <h1>Prima installazione</h1>
+  <p id="message" role="status" aria-live="polite">Verifica dell’installazione in corso…</p>
+  <form id="setup" hidden>
+    <p>Usa il codice temporaneo presente nel file di installazione sul server. Crea il primo amministratore per iniziare.</p>
+    <label for="code">Codice di installazione</label>
+    <input id="code" name="code" type="password" required maxlength="43" autocomplete="off" spellcheck="false">
+    <label for="username">Nome utente amministratore</label>
+    <input id="username" name="username" required minlength="3" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_.\-]{2,63}" autocomplete="username" spellcheck="false">
+    <label for="password">Password temporanea</label>
+    <input id="password" name="password" type="password" required minlength="12" maxlength="256" autocomplete="new-password">
+    <p class="hint">Da 12 a 128 caratteri. Al primo accesso dovrai cambiarla.</p>
+    <button type="submit">Crea amministratore</button>
+  </form>
+  <noscript>Attiva JavaScript per usare la procedura di installazione.</noscript>
+</main>
+</body>
+</html>

@@ -34,6 +34,7 @@ class TokenExpiryIT {
     @Autowired org.springframework.jdbc.core.JdbcTemplate db;
     @Test void A17_actualAccessExpiryDeniesMeAndIntrospectionButRefreshIssuesNewJti() throws Exception {
         db.execute("TRUNCATE request_limits,users,resource_catalog,user_resources,sessions,refresh_tokens,access_tokens,password_change_challenges,login_attempts,resource_sync_runs,resource_sync_items,audit_events,security_events CASCADE");
+        db.update("INSERT INTO installation_state(id) VALUES(true)");
         String temporary="Temporary expiry fixture passphrase 🔒",password="Changed expiry fixture passphrase 🔐";
         assertThat(bootstrap.create("expiry.admin",temporary)).isTrue();
         var response=mvc.perform(get("/api/v1/auth/csrf")).andExpect(status().isOk()).andReturn().getResponse();

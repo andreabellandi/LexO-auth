@@ -2,9 +2,9 @@
 
 Backend indipendente Java 21 / Spring Boot 4.1.1, PostgreSQL 18 e Flyway.
 Implementazione avviata dalla specifica tecnica v1.1 del 9 ottobre 2026.
-Incremento 0.12.0: non modifica LexO-server e non costituisce la release v1 completa.
+Incremento 0.13.0: non modifica LexO-server e non costituisce la release v1 completa.
 
-Disponibili: bootstrap CLI senza account predefiniti, Argon2id, primo cambio password,
+Disponibili: creazione automatica del database locale, prima installazione web/API e bootstrap CLI senza account predefiniti, Argon2id, primo cambio password,
 JWT RS256/RSA 3072/JWKS, ledger dei token, refresh rotanti con rilevamento replay,
 logout e logout-all, gestione utenti con controllo versione e ultimo admin,
 catalogo e grant URI esatti, introspezione e autorizzazione live in batch, presenza.
@@ -59,12 +59,15 @@ cp .env.example .env
 sh scripts/generate-dev-secrets.sh ./secrets
 # Sostituire JWT_ACTIVE_KID e verificare gli altri valori di .env.
 docker compose up --build -d
-docker compose run --rm -T lexo-auth create-admin --username nome.admin
 ```
 
-L'ultimo comando legge la password temporanea da stdin, non da argomenti o variabili.
-Per input interattivo usare un terminale che non mostri la password oppure reindirizzare
-un file segreto protetto. Non inserire password nella command history.
+Aprire `http://localhost:8081/install.html` e usare il codice locale presente nel
+file `/var/lib/lexo-auth/installation/code` del container. Creare il primo admin
+con nome e password temporanea scelti dall’installatore. PostgreSQL deve già
+essere disponibile; la creazione del DB richiede CREATEDB.
+[Configurazione e procedura per il frontend](docs/FIRST_INSTALLATION.md).
+La CLI `create-admin --username nome.admin` rimane disponibile e legge la password
+da console/stdin, evitando argomenti e log.
 L'API pubblica è su `http://localhost:8081`; il proxy esclude `/internal` e Actuator.
 Il primo login restituisce esclusivamente `passwordChangeToken`: cambiarla e rifare login.
 Nessuna utenza è creata all'avvio normale.

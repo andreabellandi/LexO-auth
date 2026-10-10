@@ -40,7 +40,7 @@ class OpenApiContractTest {
         var spec=new ObjectMapper().readTree(Files.readString(Path.of("docs/openapi.json")));
         assertThat(spec.get("openapi").asText()).isEqualTo("3.1.0"); Set<String> implemented=new HashSet<>();
         for(Class<?> type:List.of(AuthController.class,UserController.class,ResourceController.class,
-                PresenceController.class,InternalController.class,JwksController.class,SessionController.class,HistoryController.class)) {
+                it.cnr.ilc.lexoauth.installation.InstallationController.class,PresenceController.class,InternalController.class,JwksController.class,SessionController.class,HistoryController.class)) {
             RequestMapping base=type.getAnnotation(RequestMapping.class); String prefix=base==null?"":base.value()[0];
             for(Method method:type.getDeclaredMethods()) {
                 String verb=null,path=null;

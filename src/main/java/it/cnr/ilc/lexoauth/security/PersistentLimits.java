@@ -20,11 +20,13 @@ public class PersistentLimits {
     private final JdbcTemplate db;
     private final Secrets secrets;
     private final SecurityProperties settings;
+    private final it.cnr.ilc.lexoauth.config.InstallationProperties installation;
     private final LocalAudit audit;
     private final TransactionTemplate independent;
     public PersistentLimits(JdbcTemplate db,Secrets secrets,SecurityProperties settings,LocalAudit audit,
-                            PlatformTransactionManager transactions) {
+                            PlatformTransactionManager transactions,it.cnr.ilc.lexoauth.config.InstallationProperties installation) {
         this.db=db;this.secrets=secrets;this.settings=settings;this.audit=audit;
+        this.installation=installation;
         independent=new TransactionTemplate(transactions);
         independent.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -68,6 +70,7 @@ public class PersistentLimits {
             case "refresh" -> { limit=settings.refreshLimit();window=settings.refreshWindowSeconds(); }
             case "password" -> { limit=settings.passwordLimit();window=settings.passwordWindowSeconds(); }
             case "admin" -> { limit=settings.adminLimit();window=settings.adminWindowSeconds(); }
+            case "installation" -> { limit=installation.attemptLimit();window=installation.attemptWindowSeconds(); }
             default -> throw new IllegalArgumentException("Unknown rate limit scope");
         }
         var keys=new TreeSet<String>();keys.add(secrets.pseudonym("rate-ip",ip));

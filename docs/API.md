@@ -1,4 +1,4 @@
-# API dell'incremento 0.12.0
+# API dell'incremento 0.13.0
 
 Base `/api/v1`, Bearer per endpoint protetti, no-store, errori problem+json con code/requestId.
 OpenAPI 3.1 statica in `openapi.json` comprende solo gli endpoint effettivamente presenti.
@@ -118,3 +118,12 @@ famiglia prima del controllo quota. IP = indirizzo peer, nessuna fiducia in X-Fo
 Dietro il proxy più client possono condividere il limite IP; dimensionarlo per il deploy.
 
 Il terzo incremento non aggiunge route REST: completa il comportamento di quelle esistenti.
+
+## Prima installazione
+
+GET /auth/installation/status è pubblico e indica installationRequired.
+POST /auth/installation/administrator crea una sola volta il primo ADMINISTRATOR
+con username/password, codice locale nell’header X-LexO-Installation-Token e
+CSRF anonimo con Origin/cookie/header. Restituisce201 User/Location/ETag, senza
+sessione/JWT, e chiude permanentemente la procedura. Pagina `/install.html`.
+[Configurazione, flusso frontend, scadenza e rinnovo](FIRST_INSTALLATION.md).

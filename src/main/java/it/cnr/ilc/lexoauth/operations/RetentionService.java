@@ -13,9 +13,11 @@ public class RetentionService {
     private final JdbcTemplate db;
     private final RetentionProperties properties;
     private final SecurityProperties security;
+    private final it.cnr.ilc.lexoauth.config.InstallationProperties installation;
 
-    public RetentionService(JdbcTemplate db,RetentionProperties properties,SecurityProperties security) {
+    public RetentionService(JdbcTemplate db,RetentionProperties properties,SecurityProperties security,it.cnr.ilc.lexoauth.config.InstallationProperties installation) {
         this.db=db;this.properties=properties;this.security=security;
+        this.installation=installation;
     }
 
     @Transactional(timeout=30)
@@ -85,7 +87,7 @@ public class RetentionService {
         int requests=0;
         // Unknown scopes are deliberately preserved rather than guessing their window.
         for(var scope:Map.of("admin",security.adminWindowSeconds(),"password",security.passwordWindowSeconds(),
-                "refresh",security.refreshWindowSeconds()).entrySet()) {
+                "refresh",security.refreshWindowSeconds(),"installation",installation.attemptWindowSeconds()).entrySet()) {
             requests+=db.update("""
                     WITH expired AS (
                       SELECT scope,subject_key FROM request_limits WHERE scope=?

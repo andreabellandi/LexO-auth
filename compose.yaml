@@ -2,7 +2,7 @@ services:
   postgres:
     image: postgres:18
     environment:
-      POSTGRES_DB: ${DB_NAME:?Set DB_NAME}
+      POSTGRES_DB: postgres
       POSTGRES_USER: ${DB_USERNAME:?Set DB_USERNAME}
       POSTGRES_PASSWORD_FILE: /run/secrets/db_password
     secrets: [db_password]
@@ -20,6 +20,13 @@ services:
       DB_URL: jdbc:postgresql://postgres:5432/${DB_NAME:?Set DB_NAME}
       DB_USERNAME: ${DB_USERNAME:?Set DB_USERNAME}
       DB_PASSWORD_FILE: /run/secrets/db_password
+      DB_CREATE_IF_MISSING: ${DB_CREATE_IF_MISSING:-true}
+      DB_CREATION_ALLOWED_HOSTS: localhost,127.0.0.1,::1,postgres
+      INSTALLATION_ENABLED: ${INSTALLATION_ENABLED:-true}
+      INSTALLATION_TOKEN_FILE: /var/lib/lexo-auth/installation/code
+      INSTALLATION_TOKEN_TTL_SECONDS: ${INSTALLATION_TOKEN_TTL_SECONDS:-1800}
+      INSTALLATION_ATTEMPT_LIMIT: ${INSTALLATION_ATTEMPT_LIMIT:-5}
+      INSTALLATION_ATTEMPT_WINDOW_SECONDS: ${INSTALLATION_ATTEMPT_WINDOW_SECONDS:-900}
       DB_POOL_TIMEOUT_MS: ${DB_POOL_TIMEOUT_MS:-3000}
       DB_VALIDATION_TIMEOUT_MS: ${DB_VALIDATION_TIMEOUT_MS:-1000}
       DB_CONNECT_TIMEOUT_SECONDS: ${DB_CONNECT_TIMEOUT_SECONDS:-3}
@@ -60,6 +67,7 @@ services:
       RETENTION_BATCH_SIZE: ${RETENTION_BATCH_SIZE:-1000}
       RETENTION_INTERVAL_MS: ${RETENTION_INTERVAL_MS:-60000}
     secrets: [db_password,jwt_private,service_key,state_key]
+    volumes: [installation_data:/var/lib/lexo-auth/installation]
     networks: [backend]
     expose: ['8081']
     depends_on:
@@ -85,6 +93,7 @@ networks:
   edge: {}
 volumes:
   postgres_data: {}
+  installation_data: {}
 secrets:
   db_password: {file: '${SECRETS_DIR:?Set SECRETS_DIR}/db_password'}
   jwt_private: {file: '${SECRETS_DIR:?Set SECRETS_DIR}/jwt_private.pem'}

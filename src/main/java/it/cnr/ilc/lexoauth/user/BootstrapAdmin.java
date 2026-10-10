@@ -17,13 +17,17 @@ public class BootstrapAdmin {
         this.service=service; this.users=users; this.db=db; this.tx=new TransactionTemplate(transactions);
     }
     public boolean create(String name,String password) {
+        return createInitial(name,password,"bootstrap-cli").isPresent();
+    }
+    public Optional<UserView> createInitial(String name,String password,String requestId) {
         Validation.username(name); Validation.password(password);
-        return tx.execute(status->{
+        return Optional.ofNullable(tx.execute(status->{
             users.lockAdmins();
-            if(db.queryForObject("SELECT count(*) FROM users WHERE role='ADMINISTRATOR'",Long.class)>0) return false;
-            service.insert(null,null,new UserService.Create(name,password,Role.ADMINISTRATOR,null,null,List.of()),"bootstrap-cli");
-            return true;
-        });
+            if(db.queryForObject("SELECT count(*) FROM users WHERE role='ADMINISTRATOR'",Long.class)>0) return null;
+            var created=service.insert(null,null,new UserService.Create(name,password,Role.ADMINISTRATOR,null,null,List.of()),requestId);
+            db.update("UPDATE installation_state SET completed_at=now(),administrator_id=?,token_hash=NULL,token_expires_at=NULL WHERE id",created.id());
+            return created;
+        }));
     }
     public void run(String[] args) {
         String name=null;
