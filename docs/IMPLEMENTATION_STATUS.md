@@ -1,4 +1,4 @@
-# Stato implementazione — incremento 0.9.0
+# Stato implementazione — incremento 0.10.0
 
 Data: 10 ottobre 2026. Richiesta utente: iniziare il backend; sviluppare solo LexO-auth,
 non modificare LexO-server. Repository nuovo in `/Users/andrea/NetBeansProjects/LexO-auth`.
@@ -6,9 +6,9 @@ non modificare LexO-server. Repository nuovo in `/Users/andrea/NetBeansProjects/
 | Area | Stato | Consegna |
 |---|---|---|
 | Foundation | Implementata | Java21/Boot4.1.1, Maven, Flyway V1–V4, schema, configurazione DB validata prima di pool/migrazioni, CLI admin, Docker/Compose/CI |
-| Identità | Primo incremento funzionante | Argon2id configurabile, throttling persistente/backoff, HMAC di stato indipendente, setup monouso, JWT RS256, JWKS, refresh/replay, sessioni e revoche reali, CSRF |
+| Identità | Funzionante | Argon2id configurabile, throttling persistente/backoff, HMAC di stato indipendente, setup monouso, JWT RS256, JWKS, refresh/replay, sessioni e revoche reali, CSRF; rifiuti claim/header JWT verificati via HTTP |
 | Utenti | Implementata | Quattro ruoli, CRUD, delete logica, password reset, If-Match, serializzazione ultimo admin |
-| Autorizzazione | Funzionante | Catalogo upsert/deactivate e sync completa atomica con staging/timeout/revisioni; grant/revoke, match esatto, ruolo live, ALL, filter batch |
+| Autorizzazione | Verificata lato Auth | Catalogo upsert/deactivate e sync completa atomica con staging/timeout/revisioni; matrice4 ruoli/5 operazioni, grant/revoke, match esatto, ruolo live, ALL, filter batch |
 | Sessioni amministrative | Implementate | Lista paginata, revoca una/all atomica e idempotente, diagnostica jti revocati con cursor |
 | Presenza | Implementata e verificata lato Auth | Heartbeat per sid con soglia15s, online globale distinto/finestra90s, polling senza aggiornamenti e logout dell'ultima sessione; fixture temporali controllate |
 | Audit | Backend implementato | Ingest batch atomico/idempotente, canonico e sanificato; history propria/globale con cursor e READ live su tutte le root; eventi amministrativi atomici, before/after profili e rifiuti HTTP sanitizzati inclusi body anticipati, CORS e firewall |
@@ -26,11 +26,12 @@ non modificare LexO-server. Repository nuovo in `/Users/andrea/NetBeansProjects/
 - Applicare il nuovo [piano dello storico RDF opzionale](HISTORY_CONFIGURATION_PLAN.md)
   alla futura integrazione e alla matrice di deploy/test. Il flag risiederà in
   LexO-server, il cui adattamento resta fuori dal perimetro attualmente autorizzato.
-- Estendere la matrice di sicurezza HTTP, guasti di rete
+- Completare la matrice HTTP di amministrazione utenti, guasti di rete
   e limiti sotto carico; body/CORS/firewall e outage PostgreSQL locale sono coperti.
   Access expiry/refresh reali e logout-all/reset/disable via HTTP ora verificati.
   Scadenze idle/assolute e sequenza presenza verificate con timestamp di fixture;
   CSRF di login/refresh/logout coperto, senza eseguire un frontend reale.
+  A15, A23–A30 e A33 verificati su API Auth; enforcement Server resta fuori perimetro.
 - Export/anonimizzazione secondo policy privacy, cifratura/storage/promozione
   e obiettivi di recovery produzione; restore DB/chiavi in ambiente di prova verificato.
 - Benchmark della retention su grandi volumi e crash/restart durante la pulizia;
@@ -151,6 +152,22 @@ con timestamp controllati, senza frontend/browser reale o attesa12 ore/7 giorni.
 Build Docker0.9.0 e smoke completo retention/rotation/recovery PASS;
 container/network/volume di prova rimossi. Esiti e limiti nel
 [TEST_REPORT.md](TEST_REPORT.md). CI remota NON_RUN; LexO-server invariato.
+
+## Decimo incremento — 0.10.0
+
+Precedente commit: `a52f614`. Incremento di verifica, senza modifiche Java di
+produzione, schema, nuove route o variabili. Aggiunti62 scenari HTTP/PostgreSQL
+per JWT con claim/header errati/mancanti, service key senza identità utente,
+matrice dei4 ruoli/5 operazioni, confronto esatto URI e grant/ruoli live.
+**225 test superati** (61 unitari/contratto,164 integrazione PostgreSQL18.6).
+A15, A23–A30 e A33 ora PASS locale lato Auth; enforcement Server/GraphDB escluso.
+Lo smoke aggiunge la sequenza reale EDITOR→VIEWER con grant/revoca sullo stesso
+JWT, check ALL e filter/introspection. Build Docker e smoke completo
+retention/rotation/recovery PASS, risorse di prova rimosse.
+Asserzioni array JSON corrette dopo i primi29
+fallimenti dei test, poi verifica mirata e suite completa PASS.
+Esiti e limiti in [TEST_REPORT.md](TEST_REPORT.md). CI remota NON_RUN;
+LexO-server invariato, piano dello storico opzionale ancora fuori implementazione.
 
 **LexO-auth completo: NO. Adattamento LexO-server completo: NO (fuori perimetro).
 Integrazione end-to-end verificata: NO.** L'incremento è verificato nel solo backend

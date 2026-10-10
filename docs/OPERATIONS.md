@@ -3,7 +3,7 @@
 Generare chiavi in directory esclusa da Git: `sh scripts/generate-dev-secrets.sh ./secrets`.
 Conservare RSA privata e secret in storage persistente; non rigenerare al riavvio.
 Flyway esegue V1–V4 automaticamente. Il bootstrap CLI funziona anche senza web server:
-`java -jar target/lexo-auth-0.9.0-SNAPSHOT.jar create-admin --username nome.admin`.
+`java -jar target/lexo-auth-0.10.0-SNAPSHOT.jar create-admin --username nome.admin`.
 Richiede la stessa configurazione del servizio; password letta da console senza eco oppure stdin.
 La ripetizione, se esiste già un admin anche disabilitato, non crea un altro account.
 
@@ -253,3 +253,26 @@ Per la scadenza effettiva del JWT resta il test con TTL60s del precedente increm
 
 Nessuna nuova API REST, variabile, chiave o migrazione. Il Compose e gli overlay
 esistenti continuano a essere la configurazione del deploy locale.
+
+## Verifiche dei confini di autorizzazione — incremento 0.10.0
+
+La suite aggiunge envelope JWT di prova firmati dalla RSA del test ma con claim
+errati/mancanti, TTL eccessivo, identificatori non validi o jti fuori ledger;
+header jku/x5u non fidati sono respinti. Gli stessi envelope devono essere negati
+da me, introspection, authorization/check e filter, anche con service key valida.
+Bearer assente, schema errato, envelope malformato, firma alterata o setup token
+non danno accesso alle tre API interne che richiedono anche l'identità utente.
+
+La matrice HTTP confronta i quattro ruoli con READ/WRITE/LOCK/ROOT_MANAGE/ADMIN_ONLY,
+su root assegnate e non assegnate. URI diverse per prefisso, suffisso, fragment,
+maiuscole, percent-encoding, protocollo o slash finale rimangono distinte.
+Grant non valido è atomico; ripetizione non aggiunge eventi/versioni; cambio ruolo
+e revoca hanno effetto con lo stesso JWT, senza rinnovo o nuovo login.
+
+Si tratta di un incremento di verifica: nessuna modifica al codice Java di
+produzione, alla configurazione di deploy o allo schema. Test HTTP eseguiti con
+MockMvc e PostgreSQL reale. Lo smoke Compose aggiunge un utente EDITOR temporaneo,
+grant idempotenti, WRITE su due root, downgrade a VIEWER e revoca di una root,
+confrontando check/filter/introspection con lo stesso JWT. Usa richieste HTTP
+reali e conserva i cookie originali dell'admin per le altre prove dello smoke.
+Il traffico Server/GraphDB e il browser restano esclusi.

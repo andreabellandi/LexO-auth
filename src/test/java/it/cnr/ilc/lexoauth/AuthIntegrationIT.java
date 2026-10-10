@@ -226,6 +226,53 @@ class AuthIntegrationIT {
         var token=tokens.issue(admin.user().id(),admin.claims().sid(),false);
         assertThatThrownBy(()->identity.authenticate(token.token(),false)).hasMessage("INVALID_TOKEN");
     }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={
+        "missing-iss","missing-aud","missing-kid","missing-typ","missing-token_use","missing-nbf","missing-iat","missing-exp","missing-sub","missing-sid","missing-jti",
+        "wrong-iss","wrong-aud","wrong-kid","wrong-typ","wrong-use","future-nbf","future-iat","expired","excessive-ttl","invalid-sub","invalid-sid","invalid-jti","unregistered-jti","jku","x5u"})
+    void A15_A16_A33_httpRejectsInvalidSignedEnvelopesEvenWithValidServiceKey(String scenario) throws Exception {
+        String valid=adminToken(),invalid=JwtRejectionTokens.mutate(valid,scenario),service=Files.readString(TestKeys.SERVICE);
+        String code=scenario.equals("expired")?"TOKEN_EXPIRED":"INVALID_TOKEN";
+        long sessionsBefore=rows("sessions"),accessBefore=rows("access_tokens");
+        mvc.perform(get("/api/v1/auth/me").header("Authorization","Bearer "+invalid))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value(code));
+        for(String path:List.of("/api/v1/internal/tokens/introspect","/api/v1/internal/authorization/check","/api/v1/internal/authorization/filter")) {
+            var request=post(path).header("X-LexO-Service-Key",service).header("Authorization","Bearer "+invalid).contentType("application/json");
+            if(path.endsWith("check")) request.content(json.writeValueAsString(Map.of("operation","READ","resourceUris",List.of(ROOT))));
+            if(path.endsWith("filter")) request.content(json.writeValueAsString(Map.of("resourceUris",List.of(ROOT))));
+            var response=mvc.perform(request).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value(code))
+                    .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+                    .andExpect(jsonPath("$.userId").doesNotExist()).andExpect(jsonPath("$.allowed").doesNotExist()).andReturn().getResponse();
+            assertThat(response.getContentAsString().contains(invalid)).isFalse();
+        }
+        mvc.perform(get("/api/v1/auth/me").header("Authorization","Bearer "+valid)).andExpect(status().isOk());
+        assertThat(rows("sessions")).isEqualTo(sessionsBefore);assertThat(rows("access_tokens")).isEqualTo(accessBefore);
+        assertThat(db.queryForObject("SELECT revoked_at IS NULL FROM sessions WHERE id=?",Boolean.class,admin.claims().sid())).isTrue();
+    }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"absent","wrong-scheme","malformed","bad-signature","setup"})
+    void A33_serviceKeyCannotSubstituteForUserAuthentication(String scenario) throws Exception {
+        String bearer=switch(scenario) {
+            case "absent" -> null;
+            case "wrong-scheme" -> "Basic synthetic-credential";
+            case "malformed" -> "Bearer invalid.jwt.envelope";
+            case "bad-signature" -> {
+                String valid=adminToken();yield "Bearer "+valid.substring(0,valid.lastIndexOf('.')+1)+"invalid-signature";
+            }
+            case "setup" -> "Bearer "+tokens.issue(admin.user().id(),admin.claims().sid(),true).token();
+            default -> throw new IllegalArgumentException();
+        };
+        for(String path:List.of("/api/v1/internal/tokens/introspect","/api/v1/internal/authorization/check","/api/v1/internal/authorization/filter")) {
+            var request=post(path).header("X-LexO-Service-Key",Files.readString(TestKeys.SERVICE)).contentType("application/json");
+            if(bearer!=null) request.header("Authorization",bearer);
+            if(path.endsWith("check")) request.content(json.writeValueAsString(Map.of("operation","READ","resourceUris",List.of(ROOT))));
+            if(path.endsWith("filter")) request.content(json.writeValueAsString(Map.of("resourceUris",List.of(ROOT))));
+            mvc.perform(request).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("INVALID_TOKEN"))
+                    .andExpect(jsonPath("$.userId").doesNotExist()).andExpect(jsonPath("$.allowedUris").doesNotExist());
+        }
+        mvc.perform(post("/api/v1/internal/tokens/introspect").header("X-LexO-Service-Key",Files.readString(TestKeys.SERVICE))
+                .header("Authorization","Bearer "+adminToken())).andExpect(status().isOk()).andExpect(jsonPath("$.active").value(true));
+    }
     @Test void A18_refreshConcurrencyCommitsReplayRevocation() throws Exception {
         create("concurrent.user",Role.EDITOR,List.of()); var login=ordinary("concurrent.user");
         try(var executor=Executors.newFixedThreadPool(2)) {
@@ -269,6 +316,112 @@ class AuthIntegrationIT {
         assertThat(authorization.filter(p,List.of(second))).isEmpty();
         assertThatThrownBy(()->users.grants(admin,editor.id(),List.of(ROOT,second),false,"test")).hasMessage("RESOURCE_INACTIVE");
         assertThat(repository.resources(editor.id(),false)).containsExactly(second);
+    }
+    private org.springframework.test.web.servlet.ResultActions httpAuthorization(String bearer,String operation,List<String> uris) throws Exception {
+        return mvc.perform(post("/api/v1/internal/authorization/check").header("X-LexO-Service-Key",Files.readString(TestKeys.SERVICE))
+                .header("Authorization","Bearer "+bearer).contentType("application/json")
+                .content(json.writeValueAsString(Map.of("operation",operation,"resourceUris",uris))));
+    }
+    private org.springframework.test.web.servlet.ResultActions httpFilter(String bearer,List<String> uris) throws Exception {
+        return mvc.perform(post("/api/v1/internal/authorization/filter").header("X-LexO-Service-Key",Files.readString(TestKeys.SERVICE))
+                .header("Authorization","Bearer "+bearer).contentType("application/json")
+                .content(json.writeValueAsString(Map.of("resourceUris",uris))));
+    }
+    private org.springframework.test.web.servlet.ResultMatcher uriArray(String field,List<String> expected) {
+        return result->{
+            var array=json.readTree(result.getResponse().getContentAsString()).get(field);
+            assertThat(array).isNotNull();assertThat(array.isArray()).isTrue();
+            List<String> actual=new ArrayList<>();for(var item:array) actual.add(item.asText());
+            assertThat(actual).containsExactlyElementsOf(expected);
+        };
+    }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "ADMINISTRATOR,READ,true","ADMINISTRATOR,WRITE,true","ADMINISTRATOR,LOCK,true","ADMINISTRATOR,ROOT_MANAGE,true","ADMINISTRATOR,ADMIN_ONLY,true",
+        "REVIEWER,READ,true","REVIEWER,WRITE,true","REVIEWER,LOCK,true","REVIEWER,ROOT_MANAGE,false","REVIEWER,ADMIN_ONLY,false",
+        "EDITOR,READ,true","EDITOR,WRITE,true","EDITOR,LOCK,false","EDITOR,ROOT_MANAGE,false","EDITOR,ADMIN_ONLY,false",
+        "VIEWER,READ,true","VIEWER,WRITE,false","VIEWER,LOCK,false","VIEWER,ROOT_MANAGE,false","VIEWER,ADMIN_ONLY,false"})
+    void A28_A29_httpRoleMatrixAndFilterRequireLiveGrants(Role role,String operation,boolean roleAllows) throws Exception {
+        String other="https://example.org/lexicon/unassigned";
+        catalog.upsert(List.of(root(ROOT),root(other)),"matrix-test");
+        var user=create("matrix.user",role,role==Role.ADMINISTRATOR?List.of():List.of(ROOT));var login=ordinary("matrix.user");
+        boolean administrative=Set.of("ROOT_MANAGE","ADMIN_ONLY").contains(operation);
+        httpAuthorization(login.accessToken(),operation,administrative?List.of():List.of(ROOT))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.allowed").value(roleAllows))
+                .andExpect(jsonPath("$.reasonCode").value(roleAllows?"ALLOWED":"ROLE_FORBIDDEN"))
+                .andExpect(jsonPath("$.userId").value(user.id().toString())).andExpect(jsonPath("$.role").value(role.name()));
+        if(!administrative) {
+            boolean allowed=role==Role.ADMINISTRATOR;
+            String reason=allowed?"ALLOWED":roleAllows?"MISSING_RESOURCE_PERMISSION":"ROLE_FORBIDDEN";
+            httpAuthorization(login.accessToken(),operation,List.of(other))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.allowed").value(allowed)).andExpect(jsonPath("$.reasonCode").value(reason));
+        }
+        httpFilter(login.accessToken(),List.of(other,ROOT)).andExpect(status().isOk())
+                .andExpect(uriArray("allowedUris",role==Role.ADMINISTRATOR?List.of(other,ROOT):List.of(ROOT)));
+        if(role==Role.ADMINISTRATOR) assertThat(repository.resources(user.id(),false)).isEmpty();
+    }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={
+        "https://example.org/lexicon","https://example.org/lexicon/ax","https://example.org/lexicon/a#entry",
+        "https://example.org/lexicon/A","https://example.org/lexicon/%61","http://example.org/lexicon/a","https://example.org/lexicon/a/"})
+    void A23_httpAuthorizationNeverNormalizesOrMatchesUriPrefixes(String other) throws Exception {
+        catalog.upsert(List.of(root(ROOT),root(other)),"exact-test");create("exact.editor",Role.EDITOR,List.of(ROOT));var login=ordinary("exact.editor");
+        httpAuthorization(login.accessToken(),"READ",List.of(ROOT)).andExpect(status().isOk()).andExpect(jsonPath("$.allowed").value(true));
+        httpAuthorization(login.accessToken(),"READ",List.of(other)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.allowed").value(false)).andExpect(jsonPath("$.reasonCode").value("MISSING_RESOURCE_PERMISSION"));
+        httpFilter(login.accessToken(),List.of(other,ROOT)).andExpect(status().isOk()).andExpect(uriArray("allowedUris",List.of(ROOT)));
+    }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"missing","inactive"})
+    void A24_httpGrantBatchWithInvalidRootIsAtomicAndAuthorizationDeniesIt(String state) throws Exception {
+        String other="https://example.org/lexicon/invalid";catalog.upsert(List.of(root(ROOT)),"grant-test");
+        if(state.equals("inactive")) { catalog.upsert(List.of(root(other)),"grant-test");catalog.deactivate(List.of(other),"grant-test"); }
+        var user=create("atomic.editor",Role.EDITOR,List.of());var login=ordinary("atomic.editor");
+        var before=users.view(user.id());long auditBefore=rows("audit_events");
+        String reason=state.equals("missing")?"RESOURCE_NOT_REGISTERED":"RESOURCE_INACTIVE";
+        mvc.perform(post("/api/v1/users/"+user.id()+"/resources").header("Authorization","Bearer "+adminToken()).contentType("application/json")
+                .content(json.writeValueAsString(Map.of("uris",List.of(ROOT,other)))))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value(reason));
+        assertThat(repository.resources(user.id(),false)).isEmpty();assertThat(users.view(user.id())).isEqualTo(before);assertThat(rows("audit_events")).isEqualTo(auditBefore);
+        httpAuthorization(login.accessToken(),"READ",List.of(other)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.allowed").value(false)).andExpect(jsonPath("$.reasonCode").value(reason));
+        httpFilter(login.accessToken(),List.of(ROOT,other)).andExpect(status().isOk()).andExpect(jsonPath("$.allowedUris").isEmpty());
+    }
+    @Test void A25_A26_A27_A30_httpGrantIdempotenceRoleChangeAndRevocationUseTheSameJwt() throws Exception {
+        String other="https://example.org/dictionary/live";catalog.upsert(List.of(root(ROOT),root(other)),"live-test");
+        var user=create("live.editor",Role.EDITOR,List.of());var login=ordinary("live.editor");String bearer=login.accessToken();
+        for(int i=0;i<2;i++) {
+            mvc.perform(post("/api/v1/users/"+user.id()+"/resources").header("Authorization","Bearer "+adminToken()).contentType("application/json")
+                    .content(json.writeValueAsString(Map.of("uris",List.of(ROOT,other)))))
+                    .andExpect(status().isOk()).andExpect(uriArray(i==0?"added":"alreadyAssigned",List.of(ROOT,other)));
+            assertThat(db.queryForObject("SELECT count(*) FROM audit_events WHERE event_type='RESOURCE_GRANTED' AND resource_uri IN (?,?)",Long.class,ROOT,other)).isEqualTo(2);
+            assertThat(users.view(user.id()).authzVersion()).isEqualTo(user.authzVersion()+1);
+        }
+        httpAuthorization(bearer,"WRITE",List.of(ROOT,other)).andExpect(status().isOk()).andExpect(jsonPath("$.allowed").value(true));
+        var version=users.view(user.id()).version();
+        mvc.perform(patch("/api/v1/users/"+user.id()).header("Authorization","Bearer "+adminToken()).header("If-Match","\""+version+"\"")
+                .contentType("application/json").content("{\"role\":\"VIEWER\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.role").value("VIEWER"));
+        httpAuthorization(bearer,"WRITE",List.of(ROOT,other)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.allowed").value(false)).andExpect(jsonPath("$.reasonCode").value("ROLE_FORBIDDEN"));
+        httpAuthorization(bearer,"READ",List.of(ROOT,other)).andExpect(status().isOk()).andExpect(jsonPath("$.allowed").value(true));
+        mvc.perform(post("/api/v1/users/"+user.id()+"/resources/removals").header("Authorization","Bearer "+adminToken()).contentType("application/json")
+                .content(json.writeValueAsString(Map.of("uris",List.of(ROOT)))))
+                .andExpect(status().isOk()).andExpect(uriArray("removed",List.of(ROOT)));
+        httpAuthorization(bearer,"READ",List.of(ROOT,other)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.allowed").value(false)).andExpect(jsonPath("$.reasonCode").value("MISSING_RESOURCE_PERMISSION"));
+        httpFilter(bearer,List.of(ROOT,other)).andExpect(status().isOk()).andExpect(uriArray("allowedUris",List.of(other)));
+        mvc.perform(post("/api/v1/internal/tokens/introspect").header("X-LexO-Service-Key",Files.readString(TestKeys.SERVICE)).header("Authorization","Bearer "+bearer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.role").value("VIEWER"))
+                .andExpect(jsonPath("$.authzVersion").value(user.authzVersion()+3));
+    }
+    @Test void A30_httpWriteOnTwoRootsNeverPartiallyAuthorizesAnEditorAssignedOnlyOne() throws Exception {
+        String other="https://example.org/lexicon/second";catalog.upsert(List.of(root(ROOT),root(other)),"all-test");
+        create("all.editor",Role.EDITOR,List.of(ROOT));var login=ordinary("all.editor");
+        httpAuthorization(login.accessToken(),"WRITE",List.of(ROOT)).andExpect(status().isOk()).andExpect(jsonPath("$.allowed").value(true));
+        httpAuthorization(login.accessToken(),"WRITE",List.of(ROOT,other)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.allowed").value(false)).andExpect(jsonPath("$.reasonCode").value("MISSING_RESOURCE_PERMISSION"));
+        httpFilter(login.accessToken(),List.of(ROOT,other)).andExpect(status().isOk()).andExpect(uriArray("allowedUris",List.of(ROOT)));
     }
     @Test void A07_concurrentAdminDisableCannotLeaveZero() throws Exception {
         var second=create("admin.two",Role.ADMINISTRATOR,List.of()); var login=ordinary("admin.two"); var p=identity.authenticate(login.accessToken(),false);

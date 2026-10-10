@@ -1,4 +1,58 @@
-# Rapporto verifiche — 10 ottobre 2026, incremento0.9.0
+# Rapporto verifiche — 10 ottobre 2026, incremento0.10.0
+
+Decimo incremento: `mvn clean verify` **PASS**,225 test,0 errori,0 fallimenti,
+0 saltati:61 unitari/contratto,163 AuthIntegrationIT e1 TokenExpiryIT.
+Temurin21/macOS arm64, PostgreSQL18.6 via Testcontainers, cache Maven isolata.
+LexO-server invariato; nessun DB condiviso o GraphDB. Incremento di verifica,
+senza modifiche al codice Java di produzione o allo schema.
+
+62 nuovi scenari PostgreSQL/HTTP:
+
+- 26 envelope JWT firmati con la RSA del test:11 header/claim mancanti,
+  issuer/audience/kid/typ/token_use errati, nbf/iat futuri, exp scaduto,
+  TTL eccessivo, sub/sid/jti non validi, jti fuori ledger e jku/x5u non fidati.
+  Negati401 da me e da introspect/check/filter, anche con service key valida;
+  problem sanitizzati senza identità/decisioni/token, sessione legittima intatta.
+- 5 Bearer assente, schema errato, envelope malformato, firma alterata e setup
+  token: le tre API interne non sostituiscono l'identità utente con la service key.
+  Lo stesso controllo accetta il Bearer valido registrato nel ledger.
+- 20 combinazioni esplicite ruolo/operazione:4 ruoli × READ/WRITE/LOCK/ROOT_MANAGE/
+  ADMIN_ONLY. Root assegnate/non assegnate, motivo di rifiuto e filtro coerenti;
+  ADMINISTRATOR privo di grant conserva accesso globale al catalogo attivo.
+- 7 URI diverse per prefisso, suffisso, fragment, maiuscole, percent-encoding,
+  protocollo e slash finale: registrate nel catalogo, mai equiparate alla root
+  autorizzata. Filter conserva ordine e restituisce solo il valore esatto.
+- 2 batch grant con root inesistente/inattiva:404, zero assegnazioni parziali,
+  zero eventi/versioni aggiunti; check nega quella root e filter la esclude.
+- 1 sequenza grant di due root/ripetizione, downgrade EDITOR→VIEWER e revoca:
+  audit/versioni idempotenti, WRITE perso immediatamente, READ di tutte le root
+  negato dopo revoca, filter/introspection aggiornati con il JWT originale.
+- 1 WRITE su due root con grant solo sulla prima:decisione negativa completa,
+  mentre la singola root assegnata rimane ammessa e filter restituisce solo quella.
+
+Primo clean verify:29 fallimenti nelle nuove asserzioni jsonPath con `List.of`;
+le risposte JSON erano corrette. Sostituite con controlli espliciti di tipo array,
+contenuto e ordine, senza cambiare il servizio. Ripetizione mirata29 test PASS,
+poi suite completa225 PASS. Log:
+`/private/tmp/lexo-auth-tenth-{arrays,verify-final}.log`.
+
+Build Docker0.10.0 PASS. Lo smoke esteso verifica con HTTP reale un EDITOR con una
+root, WRITE ALL negato, grant idempotente della seconda root, downgrade a VIEWER,
+revoca della prima root e filter/introspection live con lo stesso JWT; logout
+nega il token. Cookie admin conservati per gli altri scenari.
+Smoke completo `--retention --rotation --recovery`: PASS su progetto
+`lexo-auth-tenth-test`, loopback18081. Superati anche preflight DB negativo,
+bootstrap/setup/login/JWKS, presenza/profilo/audit, body/CORS, riavvio e logout,
+sovrapposizione/ritiro RSA e service key, restore di tabelle/chiavi,
+outage PostgreSQL503 e recupero senza riavvio Auth, replay refresh.
+Container/network/volume di prova rimossi. Log:
+`/private/tmp/lexo-auth-tenth-{build,smoke,cleanup}.log`.
+Python/JSON syntax, Compose config, OpenAPI0.10.0 e `git diff --check`: PASS.
+Nessuna nuova API REST, chiave, variabile o migrazione. CI usa automaticamente
+lo smoke esteso ma esecuzione remota NON_RUN. Browser/Server/GraphDB, performance,
+crash e altre verifiche residue non eseguiti; la release v1 resta incompleta.
+
+## Evidenze del nono incremento — 0.9.0
 
 Nono incremento: `mvn clean verify` **PASS**,163 test,0 errori,0 fallimenti,
 0 saltati:61 unitari/contratto,101 AuthIntegrationIT e1 TokenExpiryIT.
@@ -336,17 +390,17 @@ PARZIALE indica che solo una parte del criterio originale è presente/eseguita.
 | A08,A09 | PARZIALE | Credenziali generiche, aggregati/backoff, lock concorrenti/istanze, quota persistita; restart reale durante attacco/multi-processo ancora da testare |
 | A10,A11,A12,A13 | PASS locale | Setup solo pwd+jwt, me negato, challenge monouso, Unicode/hash/cambio/login |
 | A14 | PASS locale | Firma alterata, alg none e HS256 con pubblica RSA come segreto negati; solo RS256 |
-| A15 | PARZIALE | Claim/header12 casi errati negati; estendere matrice HTTP e claim mancanti |
+| A15 | PASS locale lato Auth | Claim/header errati o mancanti negati su me/introspection/check/filter; TTL eccessivo, UUID invalidi e jku/x5u non fidati coperti |
 | A16 | PASS locale | JWT firmato ma jti non nel ledger negato |
 | A17 | PASS locale | Scadenza reale TTL60s, access precedente negato, refresh via HTTP con nuovo jti/stesso sid |
 | A18,A19 | PASS locale | Due refresh concorrenti, replay revoca committata, logout una sessione conserva l'altra |
 | A20 | NOT_RUN | Chiamata post-logout su LexO-server fuori perimetro |
 | A21 | PASS locale | Logout-all/password reset/disable HTTP revocano tutte sessioni/access/refresh, incluso access precedente alla rotazione |
 | A22 | PASS locale | Tutti i jti non scaduti coperti da paginazione; cursor firmati/tamper e revoca all verificati |
-| A23–A30 | PARZIALE | URI esatte/fragment, grant atomici/idempotenti, revoca e cambio ruolo live, catalogo inattivo, ALL, admin globale; estendere matrice completa |
+| A23–A30 | PASS locale lato Auth | Matrice4 ruoli/5 operazioni via HTTP, URI esatte senza normalizzazione, grant atomici/idempotenti, ruolo e revoca live con JWT identico, catalogo inattivo, ALL e admin senza grant |
 | A31 | PARZIALE | PASS lato Auth: outage PostgreSQL reale503 e recupero senza riavvio Auth; indisponibilità auth/rete e comportamento LexO-server NOT_RUN |
 | A32 | PASS locale | Chiave servizio assente e origine browser rifiutate |
-| A33 | PARZIALE | Chiave e JWT validi accettati; Bearer assente negato su check; JWT falsificato unit; estendere matrice HTTP |
+| A33 | PASS locale lato Auth | Service key valida con Bearer assente/errato/falsificato/setup negata su introspection/check/filter; JWT registrato valido accettato |
 | A34,A35,A36 | PASS locale lato Auth | VIEWER senza URI, due sessioni, tre heartbeat e soglia15s, polling senza aggiornamento, finestra90s e logout ultima sessione; timestamp di fixture controllati |
 | A37 | PASS locale | Users/global audit/storico altrui negati ai normali, propria history ammessa; privata RSA esclusa da JWKS |
 | A38 | PASS locale | Versione obsoleta rifiutata senza lost update |

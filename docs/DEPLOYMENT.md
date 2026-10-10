@@ -120,3 +120,10 @@ della sessione con il clock PostgreSQL. Il controllo temporale del JWT usa anche
 il clock dell'istanza Java: mantenere gli orologi sincronizzati. Nessuna modifica
 allo schema, alle variabili o agli overlay. Build e smoke completo locale PASS;
 deploy produzione e CI remota restano NON_RUN.
+
+## Incremento0.10.0
+
+La configurazione del deploy rimane quella esistente. Lo smoke aggiunge una
+sequenza HTTP reale di grant, cambio ruolo e revoca sul JWT già emesso, e la CI
+la esegue automaticamente con gli stessi argomenti. Build0.10.0 e smoke completo
+locale PASS; esecuzione GitHub, Server/GraphDB e deploy produzione NON_RUN.

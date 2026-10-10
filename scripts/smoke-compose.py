@@ -135,6 +135,7 @@ def main():
     if not history["items"]:
         raise RuntimeError("Administrative audit missing")
     print("PASS presence, profile version and audit history", flush=True)
+    live_authorization(public, internal, jar, token)
     # Direct backend request: the proxy has its own body cap. Chunked framing must
     # be checked before parsing/mutation even without a declared Content-Length.
     body_request = "body-smoke-" + str(uuid.uuid4())
@@ -196,6 +197,55 @@ def main():
     elif args.recovery:
         recovery(command, compose, environment, internal, public, jar, base, password, public_keys)
     print("COMPOSE SMOKE PASSED (LexO-auth only; PostgreSQL18)", flush=True)
+
+
+def live_authorization(public, internal, jar, admin_token):
+    saved_cookies = list(jar)
+    first, second = "urn:lexo:compose-smoke", "urn:lexo:compose-smoke-second"
+    temporary = "Temporary authorization smoke " + secrets.token_urlsafe(24)
+    password = "Changed authorization smoke " + secrets.token_urlsafe(24)
+    try:
+        internal("/api/v1/internal/resources/upsert", {"resources": [{"uri": second, "kind": "LEXICON"}]})
+        editor = public("/api/v1/users", "POST", {"username": "smoke.editor", "initialPassword": temporary,
+                        "role": "EDITOR", "resourceUris": [first]}, token=admin_token, expected=201)
+        jar.clear()
+        csrf = public("/api/v1/auth/csrf")["csrfToken"]
+        setup = public("/api/v1/auth/login", "POST", {"username": "smoke.editor", "password": temporary}, csrf=csrf)
+        public("/api/v1/auth/change-password", "POST", {"newPassword": password}, token=setup["passwordChangeToken"], expected=204)
+        csrf = public("/api/v1/auth/csrf")["csrfToken"]
+        login = public("/api/v1/auth/login", "POST", {"username": "smoke.editor", "password": password}, csrf=csrf)
+        token, csrf = login["accessToken"], login["csrfToken"]
+
+        def decision(operation, roots, expected):
+            result = internal("/api/v1/internal/authorization/check", {"operation": operation, "resourceUris": roots}, token)
+            if result["allowed"] is not expected:
+                raise RuntimeError("Live role/grant authorization mismatch")
+
+        decision("WRITE", [first], True)
+        decision("WRITE", [first, second], False)
+        for index in range(2):
+            grant = public("/api/v1/users/" + editor["id"] + "/resources", "POST", {"uris": [first, second]}, token=admin_token)
+            if grant["added"] != ([second] if index == 0 else []):
+                raise RuntimeError("Grant repetition must be idempotent")
+        decision("WRITE", [first, second], True)
+        current = public("/api/v1/users/" + editor["id"], token=admin_token)
+        public("/api/v1/users/" + editor["id"], "PATCH", {"role": "VIEWER"}, token=admin_token,
+               headers={"If-Match": '"' + str(current["version"]) + '"'})
+        decision("WRITE", [first, second], False)
+        decision("READ", [first, second], True)
+        public("/api/v1/users/" + editor["id"] + "/resources/removals", "POST", {"uris": [first]}, token=admin_token)
+        decision("READ", [first, second], False)
+        filtered = internal("/api/v1/internal/authorization/filter", {"resourceUris": [first, second]}, token)
+        identity = internal("/api/v1/internal/tokens/introspect", token=token)
+        if filtered["allowedUris"] != [second] or identity["role"] != "VIEWER":
+            raise RuntimeError("Filter/introspection did not reflect live grants and role")
+        public("/api/v1/auth/logout", "POST", token=token, csrf=csrf, expected=204)
+        internal("/api/v1/internal/tokens/introspect", token=token, expected=401)
+        print("PASS real HTTP: ALL roots, idempotent grants, live role/revocation/filter with the same JWT", flush=True)
+    finally:
+        jar.clear()
+        for cookie in saved_cookies:
+            jar.set_cookie(cookie)
 
 
 def startup_validation(compose, root):
