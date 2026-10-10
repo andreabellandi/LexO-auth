@@ -3,7 +3,7 @@
 Generare chiavi in directory esclusa da Git: `sh scripts/generate-dev-secrets.sh ./secrets`.
 Conservare RSA privata e secret in storage persistente; non rigenerare al riavvio.
 Flyway esegue V1–V4 automaticamente. Il bootstrap CLI funziona anche senza web server:
-`java -jar target/lexo-auth-0.8.0-SNAPSHOT.jar create-admin --username nome.admin`.
+`java -jar target/lexo-auth-0.9.0-SNAPSHOT.jar create-admin --username nome.admin`.
 Richiede la stessa configurazione del servizio; password letta da console senza eco oppure stdin.
 La ripetizione, se esiste già un admin anche disabilitato, non crea un altro account.
 
@@ -232,3 +232,24 @@ Hikari/Flyway. I log completi vengono analizzati in memoria e non stampati.
 La suite di integrazione aggiunge un contesto PostgreSQL separato con access TTL60s
 per verificare la scadenza effettiva e il rinnovo via HTTP; `mvn verify` richiede
 circa un minuto aggiuntivo per questa prova, senza manipolare clock o ledger.
+
+## Sessioni e presenza — incremento 0.9.0
+
+L'autenticazione live confronta le scadenze assoluta/idle della sessione con
+`now()` PostgreSQL, nella stessa query che verifica il ledger dell'access token.
+Come in elenco sessioni, presenza e metriche, il termine deve essere strettamente
+successivo al tempo DB: una sessione già scaduta non viene riattivata da heartbeat
+o refresh. La validazione temporale della firma JWT conserva il proprio controllo
+Java e lo skew configurato dal codice; la decisione richiede anche il ledger live.
+Sincronizzare gli orologi di database e istanze resta necessario per il deploy.
+
+Il refresh rinnova solo il termine idle, limita la nuova credenziale al termine
+assoluto della sessione e non aggiorna `last_seen_at`. L'heartbeat aggiorna solo
+`last_seen_at` della sessione autenticata, con intervallo minimo15s; il polling
+degli online non lo aggiorna. Login multipli contano come un unico utente online.
+La suite verifica le finestre15s/90s e le scadenze lunghe tramite timestamp di
+fixture PostgreSQL controllati; non attende12 ore/7 giorni e non simula il frontend.
+Per la scadenza effettiva del JWT resta il test con TTL60s del precedente incremento.
+
+Nessuna nuova API REST, variabile, chiave o migrazione. Il Compose e gli overlay
+esistenti continuano a essere la configurazione del deploy locale.

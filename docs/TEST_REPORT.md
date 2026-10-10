@@ -1,4 +1,58 @@
-# Rapporto verifiche — 10 ottobre 2026, incremento0.8.0
+# Rapporto verifiche — 10 ottobre 2026, incremento0.9.0
+
+Nono incremento: `mvn clean verify` **PASS**,163 test,0 errori,0 fallimenti,
+0 saltati:61 unitari/contratto,101 AuthIntegrationIT e1 TokenExpiryIT.
+Temurin21/macOS arm64, PostgreSQL18.6 via Testcontainers, cache Maven isolata.
+LexO-server invariato; nessun DB condiviso o GraphDB.
+
+L'autenticazione live valuta scadenze assolute/idle con `now()` PostgreSQL nella
+stessa query del ledger, come elenco sessioni/presenza/metriche. Evita un secondo
+confronto con il clock Java per lo stato della sessione; JWT e ledger rimangono
+entrambi obbligatori. Nessun cambiamento al controllo crittografico dei JWT.
+
+19 nuove verifiche PostgreSQL/HTTP:
+
+- 2 scadenze sessione (assoluta/idle) con JWT e refresh ancora non scaduti:
+  me/introspection/heartbeat/refresh401, elenco `active=false`, esclusione dagli
+  online e dalle metriche; nessun nuovo token o aggiornamento dei timestamp.
+- 1 credenziale refresh scaduta: rinnovo401 senza consumo/nuovi ledger;
+  access ancora valido quando la sessione non è scaduta.
+- 1 sequenza di tre refresh HTTP: stesso sid/famiglia, jti diversi, catena dei
+  replacement e `used_at` aggiornati; idle avanza, scadenza assoluta invariata,
+  nuovi refresh limitati al termine assoluto e presenza invariata.
+- 1 sequenza A34/A36: due sessioni del VIEWER senza URI, tre heartbeat sulla
+  prima, richieste ravvicinate senza nuova scrittura, seconda sessione intatta;
+  online globale distinto con soli userId/username; logout prima sessione
+  conserva l'utente online, logout dell'ultima lo rimuove.
+- 1 A35: heartbeat più vecchio di90s escluso dagli online; due polling non
+  aggiornano il timestamp; heartbeat autenticato ripristina la presenza.
+- 12 casi CSRF aggiuntivi:6 login e6 logout, oltre ai6 refresh del precedente
+  incremento. Header/cookie mancanti, double-submit diverso, MAC alterato,
+  Fetch Metadata cross-site e token della sessione sbagliata respinti403.
+  Nessun consumo refresh, revoca o nuova sessione; nonce valido ancora
+  utilizzabile. Login valido con Referer fallback e same-site ammesso.
+- 1 logout cookie con Referer fallback:204 ripetibile, cookie invalidato,
+  refresh/access revocati e un solo evento LOGOUT.
+
+Limiti temporali: scadenze sessione/refresh e finestre15s/90s verificate con
+timestamp di fixture controllati. Non si attendono12 ore/7 giorni; scadenza reale
+JWT60s ripetuta con successo. Nessun browser/frontend reale o drift fra host
+simulato. Primo controllo di compilazione fermato da un tipo hash errato nel nuovo
+test; corretto prima della suite completa positiva. Log Maven:
+`/private/tmp/lexo-auth-ninth-verify.log`.
+
+Build Docker0.9.0 PASS. Smoke Compose `lexo-auth-ninth-test` su loopback18081,
+`--retention --rotation --recovery`: PASS. Verificati anche preflight DB negativo,
+bootstrap/setup/login, JWKS, presenza/profilo/audit, rifiuti body/CORS, riavvio,
+logout, sovrapposizione/ritiro RSA e service key, restore di tabelle/chiavi,
+outage PostgreSQL503, recupero senza riavvio Auth e replay refresh.
+Container/network/volume di prova rimossi. Log:
+`/private/tmp/lexo-auth-ninth-{build,smoke,cleanup}.log`.
+Python/JSON syntax, Compose config, OpenAPI0.9.0 e `git diff --check`: PASS.
+Nessuna nuova API REST, chiave, variabile o migrazione. CI remota NON_RUN;
+carico/crash e integrazione Server/GraphDB restano non verificati. Release v1 incompleta.
+
+## Evidenze dell'ottavo incremento — 0.8.0
 
 Ottavo incremento: `mvn clean verify` **PASS**,144 test,0 errori,0 fallimenti,
 0 saltati:16 CoreSecurityTest,8 DatabaseStartupValidationTest,3 DatabaseSettingsTest,
@@ -293,10 +347,10 @@ PARZIALE indica che solo una parte del criterio originale è presente/eseguita.
 | A31 | PARZIALE | PASS lato Auth: outage PostgreSQL reale503 e recupero senza riavvio Auth; indisponibilità auth/rete e comportamento LexO-server NOT_RUN |
 | A32 | PASS locale | Chiave servizio assente e origine browser rifiutate |
 | A33 | PARZIALE | Chiave e JWT validi accettati; Bearer assente negato su check; JWT falsificato unit; estendere matrice HTTP |
-| A34,A35,A36 | PARZIALE | Online globale anche VIEWER senza URI e revoca; sequenza completa heartbeat/finestra da estendere |
+| A34,A35,A36 | PASS locale lato Auth | VIEWER senza URI, due sessioni, tre heartbeat e soglia15s, polling senza aggiornamento, finestra90s e logout ultima sessione; timestamp di fixture controllati |
 | A37 | PASS locale | Users/global audit/storico altrui negati ai normali, propria history ammessa; privata RSA esclusa da JWKS |
 | A38 | PASS locale | Versione obsoleta rifiutata senza lost update |
-| A39 | PARZIALE | Header/cookie/MAC/Fetch Metadata/sid invalidi negati su refresh senza consumo/revoca; Origin/CORS coperti, estendere altre azioni cookie |
+| A39 | PASS locale lato Auth | Login/refresh/logout: header/cookie/MAC/Fetch Metadata/associazione anonima o sid invalidi negati senza mutazioni; Origin/CORS coperti, Referer fallback valido e logout cookie idempotente |
 | A40 | PASS locale | Staging non modifica catalogo; timeout ABORTED persistito senza deattivazioni; completamento atomico/idempotente |
 | L24,L25,L27,L28,L29 (lato auth) | PASS locale | Deduplica canonica, conflitto rollback batch, redazione READ ALL, attore DELETED, redazione secret/troncamento64KiB |
 | L01–L35 (end-to-end) | NOT_RUN | Nessun LexO-server/GraphDB; outbox e consegna reale non verificati |

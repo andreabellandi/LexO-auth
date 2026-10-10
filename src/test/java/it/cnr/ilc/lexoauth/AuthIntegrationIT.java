@@ -57,6 +57,7 @@ class AuthIntegrationIT {
     @Autowired it.cnr.ilc.lexoauth.security.PersistentLimits limits;
     @Autowired it.cnr.ilc.lexoauth.security.Secrets secrets;
     @Autowired it.cnr.ilc.lexoauth.config.SecurityProperties securitySettings;
+    @Autowired it.cnr.ilc.lexoauth.config.AuthProperties authSettings;
     @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
     @Autowired it.cnr.ilc.lexoauth.operations.RetentionService retention;
     LiveIdentity.Principal admin;
@@ -117,8 +118,9 @@ class AuthIntegrationIT {
         assertThat(identity.authenticate(adminToken(),false).user().id()).isEqualTo(admin.user().id());
     }
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings={"missing-header","missing-cookie","mismatch","tampered","cross-site","other-session"})
-    void A39_invalidCookieRefreshDoesNotConsumeOrRevokeSession(String failure) throws Exception {
+    @org.junit.jupiter.params.provider.CsvSource({"refresh,missing-header","refresh,missing-cookie","refresh,mismatch","refresh,tampered","refresh,cross-site","refresh,other-session",
+        "logout,missing-header","logout,missing-cookie","logout,mismatch","logout,tampered","logout,cross-site","logout,other-session"})
+    void A39_invalidCookieActionDoesNotConsumeOrRevokeSession(String action,String failure) throws Exception {
         create("csrf.editor",Role.EDITOR,List.of());var login=ordinary("csrf.editor");
         String csrf=sessionCsrf(login.refresh()),header=csrf,cookie=csrf;
         if(failure.equals("missing-header")) header=null;
@@ -130,7 +132,7 @@ class AuthIntegrationIT {
         if(failure.equals("other-session")) {
             var other=auth.login("csrf.editor",NEXT,"127.0.0.2","test");header=sessionCsrf(other.refresh());cookie=header;
         }
-        var request=post("/api/v1/auth/refresh").header("Origin","http://localhost:3000")
+        var request=post("/api/v1/auth/"+action).header("Origin","http://localhost:3000")
                 .cookie(new Cookie("lexo_refresh",login.refresh()));
         if(header!=null) request.header("X-CSRF-Token",header);
         if(cookie!=null) request.cookie(new Cookie("XSRF-TOKEN",cookie));
@@ -138,7 +140,36 @@ class AuthIntegrationIT {
         mvc.perform(request).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("CSRF_INVALID"));
         assertThat(db.queryForObject("SELECT used_at FROM refresh_tokens WHERE token_hash=?",Timestamp.class,it.cnr.ilc.lexoauth.security.Secrets.hash(login.refresh()))).isNull();
         assertThat(identity.authenticate(login.accessToken(),false).user().username()).isEqualTo("csrf.editor");
-        assertThat(auth.refresh(login.refresh(),"test").accessToken()).isNotBlank();
+        mvc.perform(post("/api/v1/auth/refresh").header("Origin","http://localhost:3000").header("X-CSRF-Token",csrf)
+                .cookie(new Cookie("lexo_refresh",login.refresh()),new Cookie("XSRF-TOKEN",csrf)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.accessToken").isString());
+    }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"missing-header","missing-cookie","mismatch","tampered","cross-site","session-bound"})
+    void A39_invalidLoginCsrfDoesNotIssueSessionOrConsumeLoginQuota(String failure) throws Exception {
+        var response=mvc.perform(get("/api/v1/auth/csrf")).andExpect(status().isOk()).andReturn().getResponse();
+        String csrf=json.readTree(response.getContentAsString()).get("csrfToken").asText(),header=csrf,cookie=csrf;
+        if(failure.equals("missing-header")) header=null;
+        if(failure.equals("missing-cookie")) cookie=null;
+        if(failure.equals("mismatch")) cookie="mismatching-cookie";
+        if(failure.equals("tampered")) { header=csrf.substring(0,csrf.indexOf('.')+1)+"invalid-mac";cookie=header; }
+        if(failure.equals("session-bound")) {
+            var login=auth.login("admin.one",NEXT,"127.0.0.2","test");header=sessionCsrf(login.refresh());cookie=header;
+        }
+        long sessionsBefore=rows("sessions"),refreshBefore=rows("refresh_tokens"),accessBefore=rows("access_tokens"),quotaBefore=rows("login_attempts");
+        var request=post("/api/v1/auth/login").header("Origin","http://localhost:3000").contentType("application/json")
+                .content(json.writeValueAsString(Map.of("username","admin.one","password",NEXT)));
+        if(header!=null) request.header("X-CSRF-Token",header);
+        if(cookie!=null) request.cookie(new Cookie("XSRF-TOKEN",cookie));
+        if(failure.equals("cross-site")) request.header("Sec-Fetch-Site","cross-site");
+        mvc.perform(request).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("CSRF_INVALID"));
+        assertThat(rows("sessions")).isEqualTo(sessionsBefore);assertThat(rows("refresh_tokens")).isEqualTo(refreshBefore);
+        assertThat(rows("access_tokens")).isEqualTo(accessBefore);assertThat(rows("login_attempts")).isEqualTo(quotaBefore);
+        // Same nonce still admits an ordinary login, including the documented Referer fallback.
+        mvc.perform(post("/api/v1/auth/login").header("Referer","http://localhost:3000/login").header("Sec-Fetch-Site","same-site")
+                .header("X-CSRF-Token",csrf).cookie(new Cookie("XSRF-TOKEN",csrf)).contentType("application/json")
+                .content(json.writeValueAsString(Map.of("username","admin.one","password",NEXT))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.accessToken").isString());
     }
     @Test void A01_A02_migrationAndIdempotentBootstrap() {
         assertThat(bootstrap.create("other.admin",TEMP)).isFalse();
@@ -288,6 +319,123 @@ class AuthIntegrationIT {
         users.patch(admin,user.id(),user.version(),Map.of("displayName","First edit"),"test");
         assertThatThrownBy(()->users.patch(admin,user.id(),user.version(),Map.of("displayName","Lost edit"),"test")).hasMessage("USER_VERSION_CONFLICT");
         assertThat(users.view(user.id()).displayName()).isEqualTo("First edit");
+    }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"absolute","idle"})
+    void expiredSessionIsDeniedConsistentlyByHttpListingPresenceAndMetrics(String expiry) throws Exception {
+        var user=create("expired.viewer",Role.VIEWER,List.of());var login=ordinary("expired.viewer");
+        String csrf=sessionCsrf(login.refresh());
+        if(expiry.equals("absolute")) db.update("UPDATE sessions SET absolute_expires_at=now() WHERE id=?",login.sessionId());
+        else db.update("UPDATE sessions SET last_refresh_at=now()-(? * interval '1 second') WHERE id=?",authSettings.refreshIdleTtlSeconds(),login.sessionId());
+        // Age only the session fixture: the JWT and refresh credential themselves remain unexpired.
+        assertThat(tokens.verify(login.accessToken(),false).sid()).isEqualTo(login.sessionId());
+        assertThat(db.queryForObject("SELECT expires_at>now() FROM refresh_tokens WHERE token_hash=?",Boolean.class,secrets.hash(login.refresh()))).isTrue();
+        var before=db.queryForMap("SELECT absolute_expires_at,last_refresh_at,last_seen_at FROM sessions WHERE id=?",login.sessionId());
+        long accessBefore=rows("access_tokens"),refreshBefore=rows("refresh_tokens");
+        for(String path:List.of("/api/v1/auth/me","/api/v1/presence/heartbeat")) {
+            var request=path.endsWith("heartbeat")?post(path):get(path);
+            mvc.perform(request.header("Authorization","Bearer "+login.accessToken()))
+                    .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("SESSION_REVOKED"));
+        }
+        mvc.perform(post("/api/v1/internal/tokens/introspect").header("Authorization","Bearer "+login.accessToken())
+                .header("X-LexO-Service-Key",Files.readString(TestKeys.SERVICE)))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("SESSION_REVOKED"));
+        mvc.perform(post("/api/v1/auth/refresh").header("Origin","http://localhost:3000").header("X-CSRF-Token",csrf)
+                .cookie(new Cookie("lexo_refresh",login.refresh()),new Cookie("XSRF-TOKEN",csrf)))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("SESSION_REVOKED"));
+        mvc.perform(get("/api/v1/users/"+user.id()+"/sessions").header("Authorization","Bearer "+adminToken()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].active").value(false));
+        mvc.perform(get("/api/v1/presence/online").header("Authorization","Bearer "+adminToken()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.count").value(1)).andExpect(jsonPath("$.users[0].username").value("admin.one"));
+        assertThat(metrics.find("auth_active_sessions").gauge().value()).isEqualTo(1);
+        assertThat(metrics.find("auth_online_users").gauge().value()).isEqualTo(1);
+        assertThat(db.queryForMap("SELECT absolute_expires_at,last_refresh_at,last_seen_at FROM sessions WHERE id=?",login.sessionId())).isEqualTo(before);
+        assertThat(rows("access_tokens")).isEqualTo(accessBefore);assertThat(rows("refresh_tokens")).isEqualTo(refreshBefore);
+        assertThat(db.queryForObject("SELECT used_at FROM refresh_tokens WHERE token_hash=?",Timestamp.class,secrets.hash(login.refresh()))).isNull();
+    }
+    @Test void expiredRefreshCredentialCannotRotateButDoesNotRevokeAnUnexpiredAccess() throws Exception {
+        create("credential.viewer",Role.VIEWER,List.of());var login=ordinary("credential.viewer");String csrf=sessionCsrf(login.refresh());
+        db.update("UPDATE refresh_tokens SET expires_at=now() WHERE token_hash=?",secrets.hash(login.refresh()));
+        long refreshBefore=rows("refresh_tokens"),accessBefore=rows("access_tokens");
+        mvc.perform(post("/api/v1/auth/refresh").header("Origin","http://localhost:3000").header("X-CSRF-Token",csrf)
+                .cookie(new Cookie("lexo_refresh",login.refresh()),new Cookie("XSRF-TOKEN",csrf)))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("SESSION_REVOKED"));
+        mvc.perform(get("/api/v1/auth/me").header("Authorization","Bearer "+login.accessToken())).andExpect(status().isOk());
+        assertThat(db.queryForObject("SELECT used_at FROM refresh_tokens WHERE token_hash=?",Timestamp.class,secrets.hash(login.refresh()))).isNull();
+        assertThat(rows("refresh_tokens")).isEqualTo(refreshBefore);assertThat(rows("access_tokens")).isEqualTo(accessBefore);
+    }
+    @Test void successiveHttpRefreshesAdvanceIdleTimeWithoutExtendingAbsoluteExpiryOrPresence() throws Exception {
+        create("bounded.editor",Role.EDITOR,List.of());var login=ordinary("bounded.editor");
+        db.update("UPDATE sessions SET absolute_expires_at=now()+interval '2 minutes',last_refresh_at=now()-interval '1 minute',last_seen_at=now()-interval '30 seconds' WHERE id=?",login.sessionId());
+        var before=db.queryForMap("SELECT absolute_expires_at,last_refresh_at,last_seen_at FROM sessions WHERE id=?",login.sessionId());
+        var family=db.queryForObject("SELECT family_id FROM refresh_tokens WHERE token_hash=?",UUID.class,secrets.hash(login.refresh()));
+        String refresh=login.refresh();UUID previousJti=tokens.verify(login.accessToken(),false).jti();
+        Timestamp lastRefresh=(Timestamp)before.get("last_refresh_at");
+        for(int i=0;i<3;i++) {
+            String csrf=sessionCsrf(refresh);byte[] oldHash=secrets.hash(refresh);
+            var response=mvc.perform(post("/api/v1/auth/refresh").header("Origin","http://localhost:3000").header("X-CSRF-Token",csrf)
+                    .cookie(new Cookie("lexo_refresh",refresh),new Cookie("XSRF-TOKEN",csrf)))
+                    .andExpect(status().isOk()).andReturn().getResponse();
+            var claims=tokens.verify(json.readTree(response.getContentAsString()).get("accessToken").asText(),false);
+            assertThat(claims.sid()).isEqualTo(login.sessionId());assertThat(claims.jti()).isNotEqualTo(previousJti);previousJti=claims.jti();
+            refresh=response.getCookie("lexo_refresh").getValue();
+            var replacement=db.queryForMap("SELECT id,family_id,expires_at FROM refresh_tokens WHERE token_hash=?",secrets.hash(refresh));
+            assertThat(replacement.get("family_id")).isEqualTo(family);assertThat(replacement.get("expires_at")).isEqualTo(before.get("absolute_expires_at"));
+            assertThat(db.queryForObject("SELECT replaced_by FROM refresh_tokens WHERE token_hash=?",UUID.class,oldHash)).isEqualTo(replacement.get("id"));
+            assertThat(db.queryForObject("SELECT used_at FROM refresh_tokens WHERE token_hash=?",Timestamp.class,oldHash)).isNotNull();
+            var after=db.queryForMap("SELECT absolute_expires_at,last_refresh_at,last_seen_at FROM sessions WHERE id=?",login.sessionId());
+            assertThat(after.get("absolute_expires_at")).isEqualTo(before.get("absolute_expires_at"));assertThat(after.get("last_seen_at")).isEqualTo(before.get("last_seen_at"));
+            assertThat((Timestamp)after.get("last_refresh_at")).isAfter(lastRefresh);lastRefresh=(Timestamp)after.get("last_refresh_at");
+        }
+    }
+    @Test void A34_A36_threeHeartbeatsAreScopedThrottledAndDoNotExtendSessionExpiry() throws Exception {
+        create("online.viewer",Role.VIEWER,List.of());var one=ordinary("online.viewer");var two=auth.login("online.viewer",NEXT,"127.0.0.2","test");
+        var other=db.queryForMap("SELECT last_seen_at,last_refresh_at,absolute_expires_at FROM sessions WHERE id=?",two.sessionId());
+        var original=db.queryForMap("SELECT last_refresh_at,absolute_expires_at FROM sessions WHERE id=?",one.sessionId());
+        for(int i=0;i<3;i++) {
+            // Controlled fixture age verifies the 15s gate without a 30s test delay.
+            db.update("UPDATE sessions SET last_seen_at=now()-interval '16 seconds' WHERE id=?",one.sessionId());
+            Timestamp aged=db.queryForObject("SELECT last_seen_at FROM sessions WHERE id=?",Timestamp.class,one.sessionId());
+            mvc.perform(post("/api/v1/presence/heartbeat").header("Authorization","Bearer "+one.accessToken())).andExpect(status().isNoContent());
+            Timestamp seen=db.queryForObject("SELECT last_seen_at FROM sessions WHERE id=?",Timestamp.class,one.sessionId());
+            assertThat(seen).isAfter(aged);
+            mvc.perform(post("/api/v1/presence/heartbeat").header("Authorization","Bearer "+one.accessToken())).andExpect(status().isNoContent());
+            assertThat(db.queryForObject("SELECT last_seen_at FROM sessions WHERE id=?",Timestamp.class,one.sessionId())).isEqualTo(seen);
+            assertThat(db.queryForMap("SELECT last_refresh_at,absolute_expires_at FROM sessions WHERE id=?",one.sessionId())).isEqualTo(original);
+            assertThat(db.queryForMap("SELECT last_seen_at,last_refresh_at,absolute_expires_at FROM sessions WHERE id=?",two.sessionId())).isEqualTo(other);
+        }
+        var online=mvc.perform(get("/api/v1/presence/online").header("Authorization","Bearer "+one.accessToken()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.count").value(2)).andReturn().getResponse();
+        var viewer=json.readTree(online.getContentAsString()).get("users").get(1);
+        assertThat(viewer.get("username").asText()).isEqualTo("online.viewer");assertThat(viewer.size()).isEqualTo(2);
+        assertThat(viewer.has("userId")).isTrue();
+        mvc.perform(post("/api/v1/auth/logout").header("Authorization","Bearer "+one.accessToken())).andExpect(status().isNoContent());
+        mvc.perform(get("/api/v1/presence/online").header("Authorization","Bearer "+two.accessToken())).andExpect(status().isOk()).andExpect(jsonPath("$.count").value(2));
+        String csrf=sessionCsrf(two.refresh());
+        mvc.perform(post("/api/v1/auth/logout").header("Origin","http://localhost:3000").header("X-CSRF-Token",csrf)
+                .cookie(new Cookie("lexo_refresh",two.refresh()),new Cookie("XSRF-TOKEN",csrf))).andExpect(status().isNoContent());
+        mvc.perform(get("/api/v1/presence/online").header("Authorization","Bearer "+adminToken()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.count").value(1));
+    }
+    @Test void A35_onlinePollingDoesNotRestoreAStaleHeartbeatButAnAuthenticatedHeartbeatDoes() throws Exception {
+        create("stale.viewer",Role.VIEWER,List.of());var login=ordinary("stale.viewer");
+        db.update("UPDATE sessions SET last_seen_at=now()-interval '91 seconds' WHERE id=?",login.sessionId());
+        Timestamp before=db.queryForObject("SELECT last_seen_at FROM sessions WHERE id=?",Timestamp.class,login.sessionId());
+        for(int i=0;i<2;i++) mvc.perform(get("/api/v1/presence/online").header("Authorization","Bearer "+login.accessToken()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.count").value(1)).andExpect(jsonPath("$.users[0].username").value("admin.one"));
+        assertThat(db.queryForObject("SELECT last_seen_at FROM sessions WHERE id=?",Timestamp.class,login.sessionId())).isEqualTo(before);
+        mvc.perform(post("/api/v1/presence/heartbeat").header("Authorization","Bearer "+login.accessToken())).andExpect(status().isNoContent());
+        mvc.perform(get("/api/v1/presence/online").header("Authorization","Bearer "+login.accessToken()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.count").value(2));
+    }
+    @Test void cookieLogoutWithRefererFallbackIsIdempotentAndClearsRefreshCookie() throws Exception {
+        var user=create("logout.viewer",Role.VIEWER,List.of());var login=ordinary("logout.viewer");String csrf=sessionCsrf(login.refresh());
+        for(int i=0;i<2;i++) mvc.perform(post("/api/v1/auth/logout").header("Referer","http://localhost:3000/settings").header("Sec-Fetch-Site","same-site")
+                .header("X-CSRF-Token",csrf).cookie(new Cookie("lexo_refresh",login.refresh()),new Cookie("XSRF-TOKEN",csrf)))
+                .andExpect(status().isNoContent()).andExpect(cookie().maxAge("lexo_refresh",0));
+        mvc.perform(get("/api/v1/auth/me").header("Authorization","Bearer "+login.accessToken())).andExpect(status().isUnauthorized());
+        assertThat(db.queryForObject("SELECT count(*) FROM audit_events WHERE actor_user_id=? AND event_type='LOGOUT'",Long.class,user.id())).isEqualTo(1);
+        assertThat(db.queryForObject("SELECT revoked_at IS NOT NULL FROM refresh_tokens WHERE token_hash=?",Boolean.class,secrets.hash(login.refresh()))).isTrue();
     }
     @Test void bootstrapCanStartWithoutHttpServer() {
         var values=new HashMap<String,Object>();

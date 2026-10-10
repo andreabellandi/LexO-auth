@@ -112,3 +112,11 @@ Il Compose base e gli overlay restano gli stessi. Lo smoke aggiunge due avvii
 negativi di processi sacrificabili; i controlli positivi di bootstrap, retention,
 rotazione e recovery continuano a essere eseguiti sullo stesso progetto di prova.
 La CI usa automaticamente questo smoke esteso; esecuzione remota ancora NON_RUN.
+
+## Incremento0.9.0
+
+Autenticazione live, elenco sessioni, presenza e metriche valutano le scadenze
+della sessione con il clock PostgreSQL. Il controllo temporale del JWT usa anche
+il clock dell'istanza Java: mantenere gli orologi sincronizzati. Nessuna modifica
+allo schema, alle variabili o agli overlay. Build e smoke completo locale PASS;
+deploy produzione e CI remota restano NON_RUN.

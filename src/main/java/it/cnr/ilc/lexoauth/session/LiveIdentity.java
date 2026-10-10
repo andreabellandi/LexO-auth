@@ -27,16 +27,16 @@ public class LiveIdentity {
             if(users.isEmpty()) throw new ApiException(401,"INVALID_TOKEN");
             return new Principal(users.getFirst(),c);
         }
-        var rows=db.query("SELECT u.*,s.revoked_at AS session_revoked,s.absolute_expires_at,s.last_refresh_at,a.revoked_at AS token_revoked "
+        var rows=db.query("SELECT u.*,s.revoked_at AS session_revoked,a.revoked_at AS token_revoked, "
+                + "(s.absolute_expires_at>now() AND s.last_refresh_at>now()-(? * interval '1 second')) AS session_active "
                 + "FROM access_tokens a JOIN sessions s ON s.id=a.session_id JOIN users u ON u.id=s.user_id "
                 + "WHERE a.jti=? AND s.id=? AND u.id=? AND a.expires_at>now()",(rs,n)-> {
             if(rs.getTimestamp("session_revoked")!=null || !"ACTIVE".equals(rs.getString("state"))
-                    || rs.getBoolean("must_change_password") || rs.getTimestamp("absolute_expires_at").toInstant().isBefore(java.time.Instant.now())
-                    || rs.getTimestamp("last_refresh_at").toInstant().plusSeconds(properties.refreshIdleTtlSeconds()).isBefore(java.time.Instant.now()))
+                    || rs.getBoolean("must_change_password") || !rs.getBoolean("session_active"))
                 throw new ApiException(401,"SESSION_REVOKED");
             if(rs.getTimestamp("token_revoked")!=null) throw new ApiException(401,"TOKEN_REVOKED");
             return new Principal(User.map(rs,n),c);
-        },c.jti(),c.sid(),c.userId());
+        },properties.refreshIdleTtlSeconds(),c.jti(),c.sid(),c.userId());
         return rows.stream().findFirst().orElseThrow(()->new ApiException(401,"INVALID_TOKEN"));
     }
     public static void admin(Principal principal) {

@@ -1,4 +1,4 @@
-# Stato implementazione — incremento 0.8.0
+# Stato implementazione — incremento 0.9.0
 
 Data: 10 ottobre 2026. Richiesta utente: iniziare il backend; sviluppare solo LexO-auth,
 non modificare LexO-server. Repository nuovo in `/Users/andrea/NetBeansProjects/LexO-auth`.
@@ -10,7 +10,7 @@ non modificare LexO-server. Repository nuovo in `/Users/andrea/NetBeansProjects/
 | Utenti | Implementata | Quattro ruoli, CRUD, delete logica, password reset, If-Match, serializzazione ultimo admin |
 | Autorizzazione | Funzionante | Catalogo upsert/deactivate e sync completa atomica con staging/timeout/revisioni; grant/revoke, match esatto, ruolo live, ALL, filter batch |
 | Sessioni amministrative | Implementate | Lista paginata, revoca una/all atomica e idempotente, diagnostica jti revocati con cursor |
-| Presenza | Implementata | Heartbeat per sid, online globale distinto, finestra90s |
+| Presenza | Implementata e verificata lato Auth | Heartbeat per sid con soglia15s, online globale distinto/finestra90s, polling senza aggiornamenti e logout dell'ultima sessione; fixture temporali controllate |
 | Audit | Backend implementato | Ingest batch atomico/idempotente, canonico e sanificato; history propria/globale con cursor e READ live su tutte le root; eventi amministrativi atomici, before/after profili e rifiuti HTTP sanitizzati inclusi body anticipati, CORS e firewall |
 | Retention | Implementata | Job configurabile e serializzato fra istanze; batch, log aggregati dopo commit, audit/sicurezza/ledger/sessioni/contatori; refresh conservati finché la sessione può essere usata |
 | Metriche | Implementate | Counter richiesti lato auth, gauge live sessioni/online, conteggio dopo commit e nessuna label identificativa |
@@ -26,9 +26,11 @@ non modificare LexO-server. Repository nuovo in `/Users/andrea/NetBeansProjects/
 - Applicare il nuovo [piano dello storico RDF opzionale](HISTORY_CONFIGURATION_PLAN.md)
   alla futura integrazione e alla matrice di deploy/test. Il flag risiederà in
   LexO-server, il cui adattamento resta fuori dal perimetro attualmente autorizzato.
-- Estendere la matrice di sicurezza HTTP, scadenze idle/assolute, guasti di rete
+- Estendere la matrice di sicurezza HTTP, guasti di rete
   e limiti sotto carico; body/CORS/firewall e outage PostgreSQL locale sono coperti.
   Access expiry/refresh reali e logout-all/reset/disable via HTTP ora verificati.
+  Scadenze idle/assolute e sequenza presenza verificate con timestamp di fixture;
+  CSRF di login/refresh/logout coperto, senza eseguire un frontend reale.
 - Export/anonimizzazione secondo policy privacy, cifratura/storage/promozione
   e obiettivi di recovery produzione; restore DB/chiavi in ambiente di prova verificato.
 - Benchmark della retention su grandi volumi e crash/restart durante la pulizia;
@@ -134,6 +136,21 @@ Build Docker e smoke completo PASS, inclusi due avvii negativi senza pool/migraz
 Risorse di prova rimosse; stato e limiti in [TEST_REPORT.md](TEST_REPORT.md).
 CI include automaticamente lo smoke esteso; esecuzione GitHub NON_RUN.
 LexO-server invariato; piano dello storico opzionale ancora fuori implementazione.
+
+## Nono incremento — 0.9.0
+
+Precedente commit: `87c68cb`. Nessuna nuova API REST, chiave, variabile o migrazione.
+Scadenze assolute/idle della sessione valutate con clock PostgreSQL nella query
+di autenticazione live, coerentemente con elenco sessioni/presenza/metriche.
+Aggiunti19 test: scadenze e rinnovi limitati al termine assoluto, heartbeat con
+soglia15s e due sessioni, presenza senza scritture durante polling, CSRF login/logout
+e logout cookie idempotente. **163 test superati** (61 unitari/contratto,
+102 integrazione PostgreSQL18.6), inclusa la scadenza effettiva JWT60s.
+A34–A36/A39 ora PASS locale lato Auth; finestre15s/90s e scadenze lunghe verificate
+con timestamp controllati, senza frontend/browser reale o attesa12 ore/7 giorni.
+Build Docker0.9.0 e smoke completo retention/rotation/recovery PASS;
+container/network/volume di prova rimossi. Esiti e limiti nel
+[TEST_REPORT.md](TEST_REPORT.md). CI remota NON_RUN; LexO-server invariato.
 
 **LexO-auth completo: NO. Adattamento LexO-server completo: NO (fuori perimetro).
 Integrazione end-to-end verificata: NO.** L'incremento è verificato nel solo backend

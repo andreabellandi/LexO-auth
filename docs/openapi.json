@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "LexO-auth",
-    "version": "0.8.0",
+    "version": "0.9.0",
     "description": "LexO-auth identity, URI authorization, sessions, resource synchronization and audit APIs. LexO-server integration remains separate. Throttling persistente: HTTP429 RATE_LIMITED e Retry-After su login, refresh, cambio password e amministrazione."
   },
   "paths": {
