@@ -4,36 +4,62 @@ import it.cnr.ilc.lexoauth.audit.LocalAudit;
 import it.cnr.ilc.lexoauth.common.*;
 import it.cnr.ilc.lexoauth.session.*;
 import jakarta.validation.constraints.*;
+import jakarta.validation.Validator;
 import java.util.*;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.*;
 
 @Service
 public class UserService {
     public record Create(@NotBlank String username,@NotBlank String initialPassword,@NotNull Role role,
                          @Size(min=1,max=120) String displayName,@Email @Size(max=254) String email,List<String> resourceUris) {}
+    private record Profile(@Size(min=1,max=120) String displayName,@Email @Size(max=254) String email) {}
     private final JdbcTemplate db;
     private final UserRepository users;
     private final PasswordEncoder passwords;
     private final Revocations revocations;
     private final LiveIdentity identity;
     private final LocalAudit audit;
-    public UserService(JdbcTemplate db,UserRepository users,PasswordEncoder passwords,Revocations revocations,LiveIdentity identity,LocalAudit audit) {
-        this.db=db; this.users=users; this.passwords=passwords; this.revocations=revocations; this.identity=identity; this.audit=audit;
+    private final Validator validator;
+    public UserService(JdbcTemplate db,UserRepository users,PasswordEncoder passwords,Revocations revocations,LiveIdentity identity,LocalAudit audit,Validator validator) {
+        this.db=db; this.users=users; this.passwords=passwords; this.revocations=revocations; this.identity=identity; this.audit=audit;this.validator=validator;
     }
     private User actor(LiveIdentity.Principal principal) {
         var current=identity.current(principal.claims()); LiveIdentity.admin(current); return current.user();
     }
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public UserView view(UUID id) { User u=users.get(id,false); return UserView.of(u,users.resources(id,false)); }
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public UserView read(LiveIdentity.Principal principal,UUID id) { actor(principal); return view(id); }
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public Map<String,Object> list(LiveIdentity.Principal principal,int page,int size,String username,Role role,String state) {
+        actor(principal);
+        if(page<0 || size<1 || size>100 || page>1000000 || state!=null && !Set.of("ACTIVE","DISABLED","DELETED").contains(state))
+            throw new ApiException(400,"INVALID_REQUEST");
+        StringBuilder where=new StringBuilder(" WHERE 1=1"); List<Object> filters=new ArrayList<>();
+        if(username!=null) { where.append(" AND username=?"); filters.add(Validation.username(username)); }
+        if(role!=null) { where.append(" AND role=?"); filters.add(role.name()); }
+        if(state!=null) { where.append(" AND state=?"); filters.add(state); }
+        long total=db.queryForObject("SELECT count(*) FROM users"+where,Long.class,filters.toArray());
+        List<Object> arguments=new ArrayList<>(filters);arguments.add(size);arguments.add((long)page*size);
+        var items=db.query("SELECT * FROM users"+where+" ORDER BY username,id LIMIT ? OFFSET ?",User::map,arguments.toArray()).stream()
+                .map(u->UserView.of(u,users.resources(u.id(),false))).toList();
+        return Map.of("items",items,"page",page,"size",size,"total",total);
+    }
+    private void validateProfile(String display,String email) {
+        if(display!=null && display.isBlank() || email!=null && email.isBlank()
+                || !validator.validate(new Profile(display,email)).isEmpty()) throw new ApiException(400,"INVALID_REQUEST");
+    }
     @Transactional public UserView create(LiveIdentity.Principal principal,Create body,String requestId) {
         users.lockAdmins(); User actor=actor(principal);
         return insert(actor,principal.claims().sid(),body,requestId);
     }
     UserView insert(User actor,UUID sid,Create body,String requestId) {
         String name=Validation.username(body.username()); Validation.password(body.initialPassword());
+        validateProfile(body.displayName(),body.email());
         List<String> uris=Validation.uris(body.resourceUris()==null?List.of():body.resourceUris(),0,100);
         if(body.role()==Role.ADMINISTRATOR && !uris.isEmpty()) throw new ApiException(422,"INVALID_RESOURCE_SET");
         validateRoots(uris);
@@ -76,7 +102,8 @@ public class UserService {
         if(u.version()!=version) throw new ApiException(409,"USER_VERSION_CONFLICT");
         String name=Validation.username(text(patch,"username",u.username(),false,64));
         String display=text(patch,"displayName",u.displayName(),true,120),email=text(patch,"email",u.email(),true,254);
-        if(email!=null && !email.matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")) throw new ApiException(400,"INVALID_REQUEST");
+        // Existing values accepted by older releases must not block role/state changes.
+        validateProfile(patch.containsKey("displayName")?display:null,patch.containsKey("email")?email:null);
         Role role;
         try { role=Role.valueOf(text(patch,"role",u.role().name(),false,20)); } catch(IllegalArgumentException ex) { throw new ApiException(400,"INVALID_REQUEST"); }
         String state=text(patch,"state",u.state(),false,12);

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "LexO-auth",
-    "version": "0.11.0",
+    "version": "0.12.0",
     "description": "LexO-auth identity, URI authorization, sessions, resource synchronization and audit APIs. LexO-server integration remains separate. Throttling persistente: HTTP429 RATE_LIMITED e Retry-After su login, refresh, cambio password e amministrazione."
   },
   "paths": {
@@ -412,7 +412,8 @@
             "schema": {
               "type": "integer",
               "minimum": 0,
-              "default": 0
+              "default": 0,
+              "maximum": 1000000
             }
           },
           {
@@ -424,6 +425,34 @@
               "maximum": 100,
               "default": 20
             }
+          },
+          {
+            "in": "query",
+            "name": "username",
+            "description": "Exact username, case-insensitive; no wildcard or partial match",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$"
+            }
+          },
+          {
+            "in": "query",
+            "name": "role",
+            "schema": {
+              "$ref": "#/components/schemas/Role"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ACTIVE",
+                "DISABLED",
+                "DELETED"
+              ]
+            }
           }
         ],
         "responses": {
@@ -431,7 +460,9 @@
             "description": "Successful operation",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/UserPage"
+                }
               }
             }
           },
@@ -464,7 +495,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Administrator only. Optional exact username (case-insensitive), role and state filters are combined with AND before total/count and pagination. A consistent database snapshot includes profile and assignments. Deleted users remain visible unless filtered out."
       }
     },
     "/api/v1/users/{id}": {
@@ -2215,7 +2247,8 @@
               "null"
             ],
             "format": "email",
-            "maxLength": 254
+            "maxLength": 254,
+            "minLength": 1
           },
           "resourceUris": {
             "type": "array",
@@ -2238,21 +2271,25 @@
         "additionalProperties": false,
         "properties": {
           "username": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$"
           },
           "displayName": {
             "type": [
               "string",
               "null"
             ],
-            "maxLength": 120
+            "maxLength": 120,
+            "minLength": 1
           },
           "email": {
             "type": [
               "string",
               "null"
             ],
-            "format": "email"
+            "format": "email",
+            "maxLength": 254,
+            "minLength": 1
           },
           "role": {
             "$ref": "#/components/schemas/Role"
@@ -2264,7 +2301,8 @@
               "DISABLED"
             ]
           }
-        }
+        },
+        "minProperties": 1
       },
       "Uris": {
         "type": "object",
@@ -2939,6 +2977,39 @@
             "items": {
               "$ref": "#/components/schemas/PresencePerson"
             }
+          }
+        }
+      },
+      "UserPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "page",
+          "size",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/User"
+            },
+            "maxItems": 100
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
           }
         }
       }

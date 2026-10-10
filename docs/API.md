@@ -1,4 +1,4 @@
-# API dell'incremento 0.11.0
+# API dell'incremento 0.12.0
 
 Base `/api/v1`, Bearer per endpoint protetti, no-store, errori problem+json con code/requestId.
 OpenAPI 3.1 statica in `openapi.json` comprende solo gli endpoint effettivamente presenti.
@@ -23,9 +23,27 @@ curl --fail --silent -b /tmp/lexo-cookies -c /tmp/lexo-cookies \
 
 Usare file temporanei 0600 e distruggerli dopo l'uso; non salvare la risposta JWT in log condivisi.
 POST /users richiede initialPassword, username, role; resourceUris opzionale.
-GET utenti e catalogo: page 0-based, size default 20 max100. PATCH utenti presence-aware,
+GET utenti e catalogo: page 0-based, size default20 max100, page max1000000.
+GET /users è amministrativo e accetta username esatto case-insensitive, role
+(uno dei quattro ruoli) e state (ACTIVE/DISABLED/DELETED): filtri opzionali combinati
+con AND prima di total e paginazione; nessun wildcard o match parziale. Default
+senza filtri conserva tutti gli utenti, anche DELETED. Profilo, URI, count e pagina
+sono letti in uno snapshot DB coerente; ordine username/id. Esempio:
+`GET /users?role=VIEWER&state=ACTIVE&page=0&size=20`.
+PATCH utenti presence-aware,
 campi ammessi username/displayName/email/role/state; If-Match obbligatorio `"version"`;
 null consentito per displayName/email. DELETE logica, non autocancellazione admin.
+Creazione e PATCH condividono la validazione del profilo: displayName non vuoto
+né solo spazi e max120; email non vuota, @Email e max254. Email non è credenziale
+di login e non richiede un dominio pubblico. PATCH valida solo i campi forniti:
+un valore legacy non conforme non impedisce cambi di ruolo/stato o la correzione
+del profilo. DTO con campi sconosciuti o enum
+numerici sono respinti400; numeri/booleani non vengono convertiti in stringhe.
+I campi applicativi delle mappe audit mantengono i loro tipi e numeri esatti.
+Location/ETag sono restituiti alla creazione; GET dettaglio e PATCH restituiscono
+ETag della versione corrente. If-Match mancante/malformato è400, obsoleto409
+USER_VERSION_CONFLICT. Dopo delete, l'admin può ancora leggere il profilo DELETED,
+ma PATCH non lo riattiva; DELETE ripetuta204 senza un secondo evento.
 POST /users/{id}/resources e /resources/removals: body {"uris":[...]}, max100, idempotenti.
 POST /users/{id}/password-reset: temporaryPassword, revoca tutte le sessioni.
 GET /users/{id}/resources consentito al proprietario o admin. /auth/me restituisce profilo live.

@@ -208,6 +208,7 @@ def live_authorization(public, internal, jar, admin_token, command, environment)
         internal("/api/v1/internal/resources/upsert", {"resources": [{"uri": second, "kind": "LEXICON"}]})
         editor = public("/api/v1/users", "POST", {"username": "smoke.editor", "initialPassword": temporary,
                         "role": "EDITOR", "resourceUris": [first]}, token=admin_token, expected=201)
+        user_administration(public, admin_token, editor, temporary)
         jar.clear()
         csrf = public("/api/v1/auth/csrf")["csrfToken"]
         setup = public("/api/v1/auth/login", "POST", {"username": "smoke.editor", "password": temporary}, csrf=csrf)
@@ -249,6 +250,28 @@ def live_authorization(public, internal, jar, admin_token, command, environment)
         jar.clear()
         for cookie in saved_cookies:
             jar.set_cookie(cookie)
+
+
+def user_administration(public, token, editor, temporary):
+    path = "/api/v1/users/" + editor["id"]
+    page = public("/api/v1/users?username=SMOKE.EDITOR&role=EDITOR&state=ACTIVE&size=1", token=token)
+    if page["total"] != 1 or len(page["items"]) != 1 or page["items"][0]["id"] != editor["id"]:
+        raise RuntimeError("User filters must apply before pagination and total")
+    empty = public("/api/v1/users?username=smoke.editor&role=VIEWER", token=token)
+    if empty["total"] != 0 or empty["items"]:
+        raise RuntimeError("User filters must be combined with AND")
+    for change in ({"email": "a..b@example.org"}, {"resourceUris": []}):
+        public(path, "PATCH", change, token=token, expected=400,
+               headers={"If-Match": '"' + str(editor["version"]) + '"'})
+    public("/api/v1/users", "POST", {"username": "smoke.bad-role", "initialPassword": temporary, "role": 0}, token=token, expected=400)
+    current = public(path, token=token)
+    if current != editor:
+        raise RuntimeError("Rejected user changes must preserve profile, version and grants")
+    public(path, "PATCH", {"displayName": "Smoke editor"}, token=token,
+           headers={"If-Match": '"' + str(current["version"]) + '"'})
+    public(path, "PATCH", {"displayName": "Stale update"}, token=token, expected=409,
+           headers={"If-Match": '"' + str(current["version"]) + '"'})
+    print("PASS real HTTP user administration: combined filters, strict roles/profile/fields, stale version rejected", flush=True)
 
 
 def global_presence(public, command, environment, token, user_id):

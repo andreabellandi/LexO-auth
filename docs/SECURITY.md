@@ -33,6 +33,13 @@ chiave HMAC indipendente, obbligatoria e persistente.
 L'applicazione nega route non classificate. La produzione richiede inoltre ACL di rete e
 un proxy che non pubblichi endpoint interni o Prometheus. Errori non riportano credenziali,
 stack trace o payload. Log strutturati senza request body. Mai token nei parametri URL.
+Dal0.12.0 i DTO rifiutano campi sconosciuti, ruoli/enum numerici e coercizioni di
+numeri/booleani in stringhe. PATCH utenti mantiene la whitelist specifica e non
+accetta password, grant, identificativi o versioni come campi modificabili.
+Creazione e modifica usano la stessa validazione displayName/email; le mappe
+applicative dell'audit restano dati dinamici con tipi/numeri preservati.
+Letture amministrative degli utenti ricontrollano l'identità/ruolo live all'inizio
+della transazione e usano uno snapshot coerente per profilo, grant, pagina e totale.
 Audit: chiave servizio obbligatoria, browser esclusi, massimo100 eventi/1MiB. Il source è
 LEXO_SERVER; gli ID degli attori devono esistere, anche se ora disabilitati/cancellati.
 Non si richiede che la sessione sia ancora valida per ricevere un evento consegnato in ritardo.

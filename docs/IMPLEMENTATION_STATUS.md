@@ -1,4 +1,4 @@
-# Stato implementazione — incremento 0.11.0
+# Stato implementazione — incremento 0.12.0
 
 Data: 10 ottobre 2026. Richiesta utente: iniziare il backend; sviluppare solo LexO-auth,
 non modificare LexO-server. Repository nuovo in `/Users/andrea/NetBeansProjects/LexO-auth`.
@@ -7,7 +7,7 @@ non modificare LexO-server. Repository nuovo in `/Users/andrea/NetBeansProjects/
 |---|---|---|
 | Foundation | Implementata | Java21/Boot4.1.1, Maven, Flyway V1–V5, schema, configurazione DB validata prima di pool/migrazioni, CLI admin, Docker/Compose/CI |
 | Identità | Funzionante | Argon2id configurabile, throttling persistente/backoff, HMAC di stato indipendente, setup monouso, JWT RS256, JWKS, refresh/replay, sessioni e revoche reali, CSRF; rifiuti claim/header JWT verificati via HTTP |
-| Utenti | Implementata | Quattro ruoli, CRUD, delete logica, password reset, If-Match, serializzazione ultimo admin |
+| Utenti | Implementata e verificata via HTTP | Quattro ruoli, CRUD/ETag, filtri username/ruolo/stato e paginazione coerente, validazione uniforme, delete logica/idempotente, password reset, If-Match concorrente, serializzazione ultimo admin |
 | Autorizzazione | Verificata lato Auth | Catalogo upsert/deactivate e sync completa atomica con staging/timeout/revisioni; matrice4 ruoli/5 operazioni, grant/revoke, match esatto, ruolo live, ALL, filter batch |
 | Sessioni amministrative | Implementate | Lista paginata, revoca una/all atomica e idempotente, diagnostica jti revocati con cursor |
 | Presenza | Estensione globale implementata | Nome e stato ACTIVE/IDLE per tutti i ruoli e senza risorse; inattivi visibili fino all'ultima sessione valida, heartbeat distinto dall'attività, aggregazione multi-sessione, polling senza scritture; guida frontend e migrazione V5 |
@@ -26,8 +26,8 @@ non modificare LexO-server. Repository nuovo in `/Users/andrea/NetBeansProjects/
 - Applicare il nuovo [piano dello storico RDF opzionale](HISTORY_CONFIGURATION_PLAN.md)
   alla futura integrazione e alla matrice di deploy/test. Il flag risiederà in
   LexO-server, il cui adattamento resta fuori dal perimetro attualmente autorizzato.
-- Completare la matrice HTTP di amministrazione utenti, guasti di rete
-  e limiti sotto carico; body/CORS/firewall e outage PostgreSQL locale sono coperti.
+- Completare guasti di rete e limiti sotto carico; amministrazione utenti
+  A03–A05, body/CORS/firewall e outage PostgreSQL locale sono coperti.
   Access expiry/refresh reali e logout-all/reset/disable via HTTP ora verificati.
   Scadenze idle/assolute verificate con timestamp di fixture; presenza verificata
   anche con attesa reale della soglia di inattività configurata a30s;
@@ -191,6 +191,27 @@ sequenza presenza ACTIVE→IDLE→ACTIVE e ultimo logout via HTTP reale.
 Container/network/volume di prova rimossi; CI remota NON_RUN.
 Verifiche e limiti sono riportati in [TEST_REPORT.md](TEST_REPORT.md).
 LexO-server invariato; nessun frontend realizzato né presenza per risorsa.
+
+## Dodicesimo incremento — 0.12.0
+
+Precedente commit: `a1c056f`. Completata la matrice HTTP amministrativa A03–A05;
+GET /users aggiunge filtri combinati username esatto/ruolo/stato, totale e pagina
+in snapshot coerente. Letture ricontrollano il ruolo live. Creazione/PATCH usano
+la stessa validazione di nome/email; DTO con campi sconosciuti, enum numerici o
+numeri/booleani al posto di stringhe vengono respinti. Nessuna nuova route,
+migrazione, chiave o variabile. La presenza globale del precedente incremento
+rimane coperta dalla suite completa.
+
+Aggiunti72 test: **318 test superati** (66 unitari/contratto,252 integrazione
+PostgreSQL18.6). Verificati CRUD dei4 ruoli, Location/ETag, username riservati
+anche dopo delete, idempotenza/delete logica/revoca, filtri/paginazione, whitelist
+campi/tipi, validazione comune, rollback di promozione+rename fallito,8 route
+negate ai3 ruoli ordinari, If-Match concorrente e cambio ruolo live.
+Email legacy non conformi non impediscono disable o correzione del profilo.
+Build Docker finale e smoke completo retention/rotation/recovery PASS, compresi
+filtri/rifiuti/conflitti versione via HTTP reale. Il primo download Maven è stato
+interrotto; build ripetuta con successo. Risorse di prova rimosse; CI remota NON_RUN.
+Verifiche Docker e limiti in [TEST_REPORT.md](TEST_REPORT.md). LexO-server invariato.
 
 **LexO-auth completo: NO. Adattamento LexO-server completo: NO (fuori perimetro).
 Integrazione end-to-end verificata: NO.** L'incremento è verificato nel solo backend

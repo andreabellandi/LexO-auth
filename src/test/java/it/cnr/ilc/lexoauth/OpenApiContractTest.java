@@ -17,6 +17,15 @@ import tools.jackson.databind.ObjectMapper;
 import static org.assertj.core.api.Assertions.*;
 
 class OpenApiContractTest {
+    @Test void administrativeUserFiltersAndPaginationAreDocumentedWithBoundedTypedParameters() throws Exception {
+        var spec=new ObjectMapper().readTree(Files.readString(Path.of("docs/openapi.json")));
+        var route=spec.get("paths").get("/api/v1/users").get("get");
+        Set<String> filters=new HashSet<>();route.get("parameters").forEach(p->filters.add(p.get("name").asText()));
+        assertThat(filters).containsExactlyInAnyOrder("page","size","username","role","state");
+        assertThat(route.get("responses").get("200").get("content").get("application/json").get("schema").get("$ref").asText())
+                .isEqualTo("#/components/schemas/UserPage");
+        assertThat(spec.get("components").get("schemas").get("UserPage").get("properties").get("size").get("maximum").asInt()).isEqualTo(100);
+    }
     @Test void globalPresenceContractDocumentsActivityAndIconStatusWithoutPrivateFields() throws Exception {
         var spec=new ObjectMapper().readTree(Files.readString(Path.of("docs/openapi.json")));
         var person=spec.get("components").get("schemas").get("PresencePerson");

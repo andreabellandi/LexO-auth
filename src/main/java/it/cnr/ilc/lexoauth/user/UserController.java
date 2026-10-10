@@ -24,14 +24,13 @@ public class UserController {
         return ResponseEntity.created(java.net.URI.create("/api/v1/users/"+view.id())).eTag(Long.toString(view.version())).body(view);
     }
     @GetMapping public Map<String,Object> list(@RequestAttribute("principal") LiveIdentity.Principal p,
-            @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size) {
-        LiveIdentity.admin(p); if(page<0 || size<1 || size>100 || page>1000000) throw new ApiException(400,"INVALID_REQUEST");
-        var items=db.query("SELECT * FROM users ORDER BY username,id LIMIT ? OFFSET ?",User::map,size,(long)page*size).stream()
-                .map(u->UserView.of(u,users.resources(u.id(),false))).toList();
-        return Map.of("items",items,"page",page,"size",size,"total",db.queryForObject("SELECT count(*) FROM users",Long.class));
+            @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,
+            @RequestParam(required=false) String username,@RequestParam(required=false) Role role,
+            @RequestParam(required=false) String state) {
+        return service.list(p,page,size,username,role,state);
     }
     @GetMapping("/{id}") public ResponseEntity<UserView> get(@RequestAttribute("principal") LiveIdentity.Principal p,@PathVariable UUID id) {
-        LiveIdentity.admin(p); var view=service.view(id); return ResponseEntity.ok().eTag(Long.toString(view.version())).body(view);
+        var view=service.read(p,id); return ResponseEntity.ok().eTag(Long.toString(view.version())).body(view);
     }
     @PatchMapping("/{id}") public ResponseEntity<UserView> patch(@RequestAttribute("principal") LiveIdentity.Principal p,@PathVariable UUID id,
             @RequestHeader("If-Match") String version,@RequestBody Map<String,Object> body,HttpServletRequest req) {

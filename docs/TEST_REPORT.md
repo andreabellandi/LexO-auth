@@ -1,4 +1,76 @@
-# Rapporto verifiche — 10 ottobre 2026, incremento0.11.0
+# Rapporto verifiche — 10 ottobre 2026, incremento0.12.0
+
+Dodicesimo incremento: `mvn clean verify` **PASS**,318 test,0 errori,0 fallimenti,
+0 saltati:66 unitari/contratto,179 AuthIntegrationIT,71 UserAdministrationIT,
+1 PresenceExpiryIT e1 TokenExpiryIT. Temurin21/macOS arm64, PostgreSQL18.6 via
+Testcontainers, cache Maven isolata. LexO-server invariato; nessun DB condiviso
+né GraphDB. Nessuna nuova route REST, migrazione, chiave o variabile.
+
+GET /users aggiunge filtri opzionali username esatto case-insensitive, role e
+state, combinati con AND prima di total/paginazione. Letture amministrative
+ricontrollano l'identità live e usano REPEATABLE_READ per profilo/grant/lista/count.
+Creazione e PATCH (solo campi forniti) condividono validazione displayName/email:
+eliminata la diversa semantica fra @Email di creazione e regex della modifica. Nome/email solo spazi
+non validi; null continua a significare assenza/rimozione del campo opzionale.
+DTO espliciti rifiutano campi sconosciuti, enum numerici e conversioni automatiche
+numeri/booleani→testo; mappe audit preservano dati dinamici e precisione numerica.
+
+72 nuovi test, di cui71 PostgreSQL/HTTP e1 contratto OpenAPI:
+
+- 4 ruoli: create201/Location/ETag, GET, PATCH con null e username canonico,
+  attributi/versioni/grant corretti, hash Argon2id non esposto, login ordinario,
+  delete logica con revoca, GET del profilo DELETED, delete ripetuta senza doppio
+  audit e impossibilità di riattivazione tramite PATCH.
+- 8 ruoli non validi (quinto ruolo, minuscolo, vuoto, indice come numero/stringa,
+  array, oggetto, null) e6 campi sconosciuti/riservati:400, nessuna creazione.
+- 9 profili/tipi non validi verificati sia in create sia in PATCH;1 email valida
+  su dominio locale accettata con la stessa regola in entrambi;2 campi oltre
+  i limiti120/254 respinti senza mutazioni.1 profilo legacy con email accettata
+  dalla vecchia regex: disable/revoca e successiva correzione restano consentiti.
+- 4 collisioni case-insensitive su create/rename, account ACTIVE/DELETED:
+  409 USERNAME_ALREADY_EXISTS, nessun cambiamento di versioni, grant o audit,
+  incluso rollback della promozione ad ADMIN prima di un rename duplicato.
+- 1 filtri combinati applicati prima di conteggio/paginazione, stato DELETED,
+  pagina vuota e attraversamento ordinato senza duplicati;8 parametri non validi
+  (limiti, quinto ruolo, stato non ammesso, username/sintassi SQL) respinti400.
+- 3 ruoli non amministrativi negati sulle8 route amministrative, senza modifiche;
+  10 PATCH di campi riservati/stato/tipo non valido e7 If-Match mancanti o
+  malformati (anche overflow) respinti.3 get/patch/delete su UUID inesistente404.
+- 1 concorrenza HTTP con lo stesso If-Match:un200/un409, una sola versione e
+  un solo audit; successivo aggiornamento valido e vecchia versione ancora negata.
+- 1 promozione/demozione sullo stesso Bearer: grant rimossi, ruolo/autorizzazione
+  live, authz_version e audit coerenti.1 autocancellazione/ultimo admin negati.
+- 1 create con root assente/inattiva o grant ADMIN: nessuna creazione parziale.
+- 1 OpenAPI: filtri tipizzati e risposta UserPage con size limitata a100.
+
+Verifica mirata iniziale:3 contratti e65 test UserAdministrationIT PASS;
+aggiunti poi5 casi di limite/UUID inesistenti: suite completa317 PASS.
+Revisione finale: la validazione PATCH viene applicata ai soli campi forniti,
+così email legacy non conformi non bloccano cambi di ruolo/stato. Aggiunto il caso
+di disabilitazione e correzione; suite completa finale318 PASS.
+La prima compilazione ha rilevato il vecchio namespace Jackson della feature enum;
+corretto usando EnumFeature di Jackson3 prima di eseguire i test.
+Rifiuti verificati senza stampare token/password/hash o snapshot sensibili.
+Log: `/private/tmp/lexo-auth-twelfth-{focused,verify,verify-final}.log`.
+
+Build Docker: primo tentativo fermato da download Maven troncato (JNA e JBoss
+Logging), non da compilazione; ripetizione PASS. Build finale0.12.0 PASS.
+Smoke completo `--retention --rotation --recovery` PASS anche sull'immagine finale,
+progetto isolato `lexo-auth-twelfth-test`, loopback18081. Le nuove prove HTTP reali
+verificano filtri combinati/case-insensitive prima del totale, ruolo numerico e
+profilo/campo riservato respinti senza modifiche, PATCH valido e If-Match obsoleto409.
+Superati anche presenza ACTIVE/IDLE, autorizzazione live, bootstrap/setup/JWKS,
+body/CORS, retention schedulata, riavvio/logout, overlap/ritiro RSA e service key,
+restore di tutte le tabelle/chiavi, outage PostgreSQL503/readiness DOWN/liveness UP,
+recupero senza riavvio Auth e replay refresh. Container/network/volume rimossi.
+Log: `/private/tmp/lexo-auth-twelfth-{build-final,smoke-final,cleanup-final}.log`;
+tentativo fallito e ripetizione in `twelfth-build.log`/`twelfth-build-retry.log`.
+Python/JSON syntax, Compose config e `git diff --check`: PASS. OpenAPI0.12.0 aggiornata.
+CI usa automaticamente lo smoke esteso; esecuzione remota NON_RUN. Frontend,
+Server/GraphDB, guasti di rete distribuiti, performance/crash/scanner e altre
+verifiche residue NON_RUN; non si dichiara la release v1 completa.
+
+## Evidenze dell’undicesimo incremento — 0.11.0
 
 Undicesimo incremento: `mvn clean verify` **PASS**,246 test,0 errori,0 fallimenti,
 0 saltati:65 unitari/contratto,179 AuthIntegrationIT,1 PresenceExpiryIT e1
@@ -444,7 +516,7 @@ PARZIALE indica che solo una parte del criterio originale è presente/eseguita.
 | Criteri | Stato | Evidenza/limite |
 |---|---|---|
 | A01,A02 | PASS locale | Schema completo V1–V5, upgrade con sessioni esistenti, bootstrap ripetibile e senza HTTP |
-| A03,A04,A05 | PARZIALE | Quattro ruoli, username case-insensitive/deleted, delete logica; matrice API completa da estendere |
+| A03,A04,A05 | PASS locale lato Auth | CRUD HTTP dei4 ruoli, quinto ruolo/tipi/campi invalidi negati, unicità case-insensitive anche DELETED, Location/ETag/versioni, delete logica/idempotente e revoche; filtri prima di total/paginazione |
 | A06,A07 | PASS locale | VIEWER negato su users; concorrenti disable, mai zero admin; ultimo admin demote negato |
 | A08,A09 | PARZIALE | Credenziali generiche, aggregati/backoff, lock concorrenti/istanze, quota persistita; restart reale durante attacco/multi-processo ancora da testare |
 | A10,A11,A12,A13 | PASS locale | Setup solo pwd+jwt, me negato, challenge monouso, Unicode/hash/cambio/login |

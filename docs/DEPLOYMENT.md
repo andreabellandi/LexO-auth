@@ -121,6 +121,16 @@ il clock dell'istanza Java: mantenere gli orologi sincronizzati. Nessuna modific
 allo schema, alle variabili o agli overlay. Build e smoke completo locale PASS;
 deploy produzione e CI remota restano NON_RUN.
 
+## Incremento0.12.0 — amministrazione utenti
+
+Nessuna migrazione, nuova chiave o variabile. I client possono usare filtri opzionali
+username/role/state su GET /api/v1/users. Username è esatto e case-insensitive;
+i filtri si combinano prima di totale e paginazione. Creazione/PATCH condividono
+la validazione del profilo. I DTO ora rifiutano campi sconosciuti, enum numerici e
+numeri/booleani al posto di stringhe: inviare solo campi e tipi documentati.
+Lo smoke Compose/CI aggiunge filtri combinati, rifiuti senza modifica del profilo,
+aggiornamento valido e conflitto If-Match su HTTP reale.
+
 ## Incremento0.11.0 — presenza globale
 
 Flyway V5 aggiunge last_activity_at alle sessioni. Sulle righe esistenti conserva
