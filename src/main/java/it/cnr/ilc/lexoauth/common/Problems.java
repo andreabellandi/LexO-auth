@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.net.URI;
 import java.util.Map;
 import org.springframework.dao.DataAccessException;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -36,7 +37,7 @@ public class Problems {
             if(cause instanceof ApiException api && api.status()==413 && "REQUEST_TOO_LARGE".equals(api.code())) return api(api,request);
         return api(new ApiException(400,"INVALID_REQUEST"),request);
     }
-    @ExceptionHandler(DataAccessException.class)
+    @ExceptionHandler({DataAccessException.class,CannotCreateTransactionException.class})
     ResponseEntity<Map<String,Object>> unavailable(Exception ex, HttpServletRequest request) {
         return api(new ApiException(503,"AUTH_SERVICE_UNAVAILABLE"),request);
     }

@@ -77,3 +77,17 @@ validità della sessione attiva dopo i rifiuti. Il proxy conserva il proprio lim
 32KiB: rifiuti prodotti direttamente da nginx non attraversano il backend e non
 sono quindi inclusi nell'audit PostgreSQL. Nessuna nuova variabile/segreto né
 migrazione DB per questo incremento. Le soglie body interne restano quelle delle API.
+
+## Incremento0.6.0
+
+Compose inoltra i cinque limiti DB_* descritti in [OPERATIONS.md](OPERATIONS.md),
+con attese finite e configurazione validata. Nessuna nuova migrazione o API REST.
+La CI aggiunge `--recovery` allo smoke `--retention` su progetto dedicato: restore
+in un nuovo database, copie del materiale chiavi e outage PostgreSQL reale.
+Il database sorgente non viene sovrascritto. Lo script arresta/ricrea i servizi
+di prova e crea un database aggiuntivo; il cleanup del chiamante rimuove il volume.
+Il helper temporaneo di copia chiavi usa UID0 e le sole capability CHOWN/DAC_OVERRIDE
+su un mount di prova, per produrre secret0600 leggibili dall'UID10001 anche su Linux.
+Il servizio Auth conserva UID10001, cap_drop ALL e filesystem read-only.
+Questa verifica locale non certifica storage/cifratura/promozione di produzione;
+esecuzione GitHub ancora NON_RUN.

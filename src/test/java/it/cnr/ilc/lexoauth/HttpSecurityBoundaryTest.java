@@ -53,4 +53,33 @@ class HttpSecurityBoundaryTest {
         assertThat(response.getStatus()).isEqualTo(401);assertThat(response.getHeader("WWW-Authenticate")).isEqualTo("Bearer");
         assertThat(response.getContentAsString()).contains("INVALID_TOKEN").doesNotContain("sensitive-sql");
     }
+    @Test void transactionAcquisitionFailureReturns503EvenWhenAuditCannotOpenTransaction() throws Exception {
+        doThrow(new org.springframework.transaction.CannotCreateTransactionException("audit-secret")).when(audit)
+                .security(any(),anyString(),any(),any(),anyString(),anyString());
+        var response=perform((req,res)->{ throw new ServletException(new org.springframework.transaction.CannotCreateTransactionException("database-secret")); });
+        assertThat(response.getStatus()).isEqualTo(503);
+        assertThat(response.getContentAsString()).contains("AUTH_SERVICE_UNAVAILABLE").doesNotContain("database-secret","audit-secret");
+        verify(audit,times(1)).security(isNull(),eq("AUTH_SERVICE_UNAVAILABLE"),isNull(),anyString(),anyString(),eq("AUTH_SERVICE_UNAVAILABLE"));
+    }
+    @Test void transactionAcquisitionFailureInAuditPreservesOriginal401() throws Exception {
+        doThrow(new org.springframework.transaction.CannotCreateTransactionException("audit-secret")).when(audit)
+                .security(any(),anyString(),any(),any(),anyString(),anyString());
+        var response=perform((req,res)->Problems.write((jakarta.servlet.http.HttpServletRequest)req,
+                (jakarta.servlet.http.HttpServletResponse)res,401,"INVALID_TOKEN",mapper));
+        assertThat(response.getStatus()).isEqualTo(401);
+        assertThat(response.getContentAsString()).contains("INVALID_TOKEN").doesNotContain("audit-secret");
+    }
+    @Test void mvcTransactionAcquisitionFailureReturnsSanitized503() throws Exception {
+        var mvc=org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(new TransactionFailureController())
+                .setControllerAdvice(new Problems()).build();
+        var response=mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/transaction-failure"))
+                .andReturn().getResponse();
+        assertThat(response.getStatus()).isEqualTo(503);
+        assertThat(response.getContentAsString()).contains("AUTH_SERVICE_UNAVAILABLE").doesNotContain("database-secret");
+    }
+    @org.springframework.web.bind.annotation.RestController
+    static class TransactionFailureController {
+        @org.springframework.web.bind.annotation.GetMapping("/transaction-failure")
+        String fail() { throw new org.springframework.transaction.CannotCreateTransactionException("database-secret"); }
+    }
 }

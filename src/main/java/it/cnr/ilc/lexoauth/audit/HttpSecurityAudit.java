@@ -11,6 +11,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.dao.DataAccessException;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -35,7 +36,7 @@ public class HttpSecurityAudit extends OncePerRequestFilter {
             Throwable cause=ex;
             String code="INTERNAL_ERROR";int status=500;
             for(int depth=0;cause!=null && depth<16;depth++,cause=cause.getCause()) {
-                if(cause instanceof DataAccessException) { status=503;code="AUTH_SERVICE_UNAVAILABLE";break; }
+                if(cause instanceof DataAccessException || cause instanceof CannotCreateTransactionException) { status=503;code="AUTH_SERVICE_UNAVAILABLE";break; }
                 if(cause instanceof org.springframework.security.web.firewall.RequestRejectedException) { status=400;code="INVALID_REQUEST";break; }
                 if(cause instanceof it.cnr.ilc.lexoauth.common.ApiException api) { status=api.status();code=api.code();break; }
             }
@@ -52,7 +53,7 @@ public class HttpSecurityAudit extends OncePerRequestFilter {
                         code.equals("INVALID_SERVICE_KEY")?"SERVICE_KEY_REJECTED":res.getStatus()==401?"TOKEN_REJECTED":
                         res.getStatus()==403?"ACCESS_DENIED":"HTTP_REJECTED";
                 try { audit.security(principal==null?null:principal.user().id(),type,null,secrets.pseudonym("ip",req.getRemoteAddr()),RequestIds.get(req),code); }
-                catch(DataAccessException ex) {
+                catch(DataAccessException | CannotCreateTransactionException ex) {
                     // A rejected request stays rejected during DB outages. Never log SQL or exception messages.
                     LoggerFactory.getLogger(HttpSecurityAudit.class).warn("Security audit unavailable; request remains denied");
                 }

@@ -3,7 +3,7 @@
 Generare chiavi in directory esclusa da Git: `sh scripts/generate-dev-secrets.sh ./secrets`.
 Conservare RSA privata e secret in storage persistente; non rigenerare al riavvio.
 Flyway esegue V1–V4 automaticamente. Il bootstrap CLI funziona anche senza web server:
-`java -jar target/lexo-auth-0.5.0-SNAPSHOT.jar create-admin --username nome.admin`.
+`java -jar target/lexo-auth-0.6.0-SNAPSHOT.jar create-admin --username nome.admin`.
 Richiede la stessa configurazione del servizio; password letta da console senza eco oppure stdin.
 La ripetizione, se esiste già un admin anche disabilitato, non crea un altro account.
 
@@ -16,7 +16,14 @@ aggiornare chiamanti e poi rimuovere il precedente. Compose non configura ancora
 
 Backup: esportare con `pg_dump` usando credenziali da file/secret store; cifrare il dump e
 salvare separatamente il materiale chiavi. Ripristinare in un DB isolato con `pg_restore`,
-verificare login e introspezione con le stesse chiavi prima di promuoverlo. Restore non ancora testato.
+verificare login, introspezione e revoche con le stesse chiavi prima di promuoverlo.
+Conservare anche service key, state key, issuer, audience, kid attivo e pubbliche
+precedenti: il solo dump non ricostruisce questa configurazione. Un restore conserva
+lo stato al momento dello snapshot; le revoche successive richiedono il recupero
+dei dati più recenti o una revoca delle sessioni ripristinate prima della riapertura.
+La prova locale con `--recovery` verifica un dump di fixture e chiavi di test;
+cifratura, storage esterno, recovery point/time e promozione di produzione restano
+da verificare. Il dump di prova rimane nel container PostgreSQL sacrificabile.
 
 401: token/type/ledger/sessione o credenziale servizio non valida. 403: ruolo, CSRF, origin
 o route negata. 409: ultimo admin/versione/username. 503: DB non verificabile; nessun fallback.
@@ -124,3 +131,36 @@ Su installazioni esistenti V4 aggiunge indici e il job applica i default anche
 agli arretrati. Per sospendere la pulizia prima di un upgrade impostare
 `RETENTION_ENABLED=false`; predisporre backup e la policy di conservazione prima
 di riattivarla. La retention non esegue export né anonimizzazione.
+
+## Attese database — incremento 0.6.0
+
+I default limitano attesa del pool, connessione, lettura socket e singola query JDBC:
+
+| Variabile | Default | Intervallo ammesso e unità |
+|---|---|---|
+| DB_POOL_TIMEOUT_MS | 3000 | 500–60000 millisecondi |
+| DB_VALIDATION_TIMEOUT_MS | 1000 | 250–10000 millisecondi, inferiore al pool |
+| DB_CONNECT_TIMEOUT_SECONDS | 3 | 1–60 secondi |
+| DB_SOCKET_TIMEOUT_SECONDS | 10 | 2–300 secondi |
+| DB_QUERY_TIMEOUT_SECONDS | 5 | 1–120 secondi, inferiore al socket |
+
+Sono inoltrate da Compose e mappate alle proprietà `lexo.database.*`.
+Valori zero/fuori intervallo o relazioni non valide impediscono l'avvio.
+`connectTimeout` e `socketTimeout` nella query string di DB_URL sono rifiutati:
+usare le variabili sopra, evitando override dei valori validati. Sono ammessi
+gli altri parametri JDBC, ad esempio `sslmode=verify-full`.
+Il timeout query applica la cancellazione PostgreSQL: una transazione fallita
+esegue rollback. Il job retention mantiene anche il proprio timeout transazionale.
+Questi limiti riguardano le singole attese, non una durata massima totale della
+richiesta: una richiesta può eseguire più query e tentare anche l'audit del rifiuto.
+Con DB indisponibile le API protette restituiscono un problem sanificato503;
+readiness è DOWN, liveness rimane UP. Il pool si riconnette dopo il recupero del DB.
+
+Lo smoke `--recovery`, esclusivamente su progetto sacrificabile con schema iniziale
+senza utenti, ferma Auth per uno snapshot stabile, confronta tutte le tabelle
+pubbliche del dump ripristinato in un nuovo database e riavvia Auth con copie del
+materiale chiavi. Controlla JWT/sessione valida, revoca precedente, JWKS, identità,
+audit, replay refresh e nuovo login/logout. Arresta poi PostgreSQL, verifica503 e
+le probe, riavvia PostgreSQL e controlla recupero senza riavviare Auth.
+Il chiamante deve sempre eseguire `docker compose down --volumes` sul progetto di
+prova: elimina anche il database ripristinato e il dump temporaneo.

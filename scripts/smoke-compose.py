@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Real HTTP/CLI smoke test of a fresh, disposable LexO-auth Compose project.
 
-Requires empty users table; generates credentials only in memory/stdin. Does not
-start, delete or reset any database. Caller owns Compose up/down and test secrets.
+Requires empty users table; generates credentials only in memory/stdin. Caller owns
+Compose up/down and test secrets. --recovery stops test services and restores a
+snapshot into a new database in the same disposable project, leaving the source intact.
 """
 import argparse
 import http.cookiejar
@@ -11,6 +12,7 @@ from pathlib import Path
 import secrets
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -24,6 +26,7 @@ def main():
     parser.add_argument("--project", required=True)
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--retention", action="store_true", help="Verify scheduled retention on synthetic expired audit events")
+    parser.add_argument("--recovery", action="store_true", help="Verify backup/restore and a real PostgreSQL outage in this disposable project")
     args = parser.parse_args()
     if not args.project.startswith("lexo-auth-") or not any(mark in args.project for mark in ("-test", "-smoke")):
         raise RuntimeError("Use a dedicated lexo-auth-* Compose test project")
@@ -75,11 +78,11 @@ def main():
             config += 'header = ' + json.dumps(name + ": " + value) + "\n"
         if data is not None:
             config += 'header = "Content-Type: application/json"\ndata = ' + json.dumps(json.dumps(data)) + "\n"
-        result = command(["exec", "-T", "lexo-auth", "curl", "--connect-timeout", "2", "--max-time", "5", "--config", "-", "--write-out", "\n%{http_code}"], config)
+        result = command(["exec", "-T", "lexo-auth", "curl", "--connect-timeout", "2", "--max-time", "15", "--config", "-", "--write-out", "\n%{http_code}"], config)
         body, status = result.rsplit("\n", 1)
         if int(status) != expected:
             raise RuntimeError(f"Internal smoke failure: {path} expected {expected}, received {status}")
-        return json.loads(body)
+        return json.loads(body) if body else None
 
     environment = dict(line.split("=", 1) for line in Path(args.env_file).read_text().splitlines() if "=" in line and not line.startswith("#"))
     count = command(["exec", "-T", "postgres", "psql", "--username=" + environment["DB_USERNAME"], "--dbname=" + environment["DB_NAME"], "-Atc", "SELECT count(*) FROM users"]).strip()
@@ -178,7 +181,126 @@ def main():
     internal("/api/v1/internal/tokens/introspect", token=token, expected=401)
     public("/api/v1/auth/me", token=token, expected=401)
     print("PASS committed logout invalidates established access JWT", flush=True)
+    if args.recovery:
+        recovery(command, compose, environment, internal, public, jar, base, password, public_keys)
     print("COMPOSE SMOKE PASSED (LexO-auth only; PostgreSQL18)", flush=True)
+
+
+def recovery(command, compose, environment, internal, public, jar, base, password, original_keys):
+    """Only synthetic fixtures in a newly bootstrapped, reserved Compose project."""
+    jar.clear()
+    csrf = public("/api/v1/auth/csrf")["csrfToken"]
+    login = public("/api/v1/auth/login", "POST", {"username": "smoke.admin", "password": password}, csrf=csrf)
+    old_refresh = next(cookie.value for cookie in jar if cookie.name == "lexo_refresh")
+    active = public("/api/v1/auth/refresh", "POST", csrf=login["csrfToken"])
+    token, csrf = active["accessToken"], active["csrfToken"]
+    user = public("/api/v1/auth/me", token=token)
+    other_csrf = internal("/api/v1/auth/csrf", method="GET")["csrfToken"]
+    retired = internal("/api/v1/auth/login", {"username": "smoke.admin", "password": password},
+                       headers={"Origin": base, "X-CSRF-Token": other_csrf, "Cookie": "XSRF-TOKEN=" + other_csrf})
+    internal("/api/v1/auth/logout", token=retired["accessToken"], expected=204)
+
+    db_user, source = environment["DB_USERNAME"], environment["DB_NAME"]
+    destination = "restore_" + uuid.uuid4().hex
+    dump = "/tmp/" + destination + ".dump"
+
+    def sql(database, query):
+        return command(["exec", "-T", "postgres", "psql", "--username=" + db_user,
+                        "--dbname=" + database, "-v", "ON_ERROR_STOP=1", "-Atc", query]).strip()
+
+    def snapshot(database):
+        tables = sql(database, "SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename").splitlines()
+        if not tables or any(not name.replace("_", "").isalpha() for name in tables):
+            raise RuntimeError("Unexpected restore schema")
+        return {name: sql(database, "SELECT count(*),md5(coalesce(string_agg(row_to_json(t)::text,"
+                          "E'\\n' ORDER BY row_to_json(t)::text),'')) FROM public." + name + " t") for name in tables}
+
+    def wait_ready():
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            try:
+                if internal("/actuator/health/readiness", method="GET")["status"] == "UP":
+                    return
+            except (RuntimeError, ValueError):
+                pass
+            time.sleep(1)
+        raise RuntimeError("Readiness did not recover")
+
+    with tempfile.TemporaryDirectory(prefix="lexo-auth-recovery-") as directory:
+        backup = Path(directory)
+        # Copy mounted key material without exposing it to stdout or command arguments.
+        # The one-off helper owns only synthetic secrets and its temporary bind mount.
+        command(["run", "--rm", "-T", "--no-deps", "--user", "0", "--cap-add", "CHOWN",
+                 "--cap-add", "DAC_OVERRIDE", "--volume", str(backup) + ":/recovery", "--entrypoint", "sh",
+                 "lexo-auth", "-c", "umask 077; cp /run/secrets/jwt_private /recovery/jwt_private.pem && "
+                 "cp /run/secrets/service_key /recovery/service_key && cp /run/secrets/state_key /recovery/state_key && "
+                 "cp /run/secrets/db_password /recovery/db_password && "
+                 "chown 10001:10001 /recovery/* && chmod 600 /recovery/*"])
+        command(["stop", "--timeout", "10", "lexo-auth"])
+        before = snapshot(source)
+        command(["exec", "-T", "postgres", "sh", "-c", 'umask 077; exec pg_dump -U "$1" -d "$2" -Fc -f "$3"',
+                 "--", db_user, source, dump])
+        command(["exec", "-T", "postgres", "createdb", "--username=" + db_user,
+                 "--owner=" + db_user, "--template=template0", destination])
+        command(["exec", "-T", "postgres", "pg_restore", "--username=" + db_user, "--dbname=" + destination,
+                 "--no-owner", "--no-privileges", "--exit-on-error", "--single-transaction", dump])
+        if snapshot(destination) != before:
+            raise RuntimeError("Restored table contents differ from snapshot")
+        print("PASS pg_dump/pg_restore preserves all public tables in a separate database", flush=True)
+
+        override = backup / "restore.json"
+        override.write_text(json.dumps({"services": {"lexo-auth": {"environment": {
+            "DB_URL": "jdbc:postgresql://postgres:5432/" + destination}}}, "secrets": {
+            "jwt_private": {"file": str(backup / "jwt_private.pem")},
+            **{name: {"file": str(backup / name)} for name in ("service_key", "state_key", "db_password")}}}))
+        compose[-2:-2] = ["-f", str(override)]
+        command(["up", "--no-build", "--no-deps", "--force-recreate", "-d", "--wait", "--wait-timeout", "60", "lexo-auth"])
+        command(["restart", "proxy"])
+        wait_ready()
+        internal("/api/v1/internal/tokens/introspect", token=token)
+        internal("/api/v1/internal/tokens/introspect", token=retired["accessToken"], expected=401)
+        restored_user = public("/api/v1/auth/me", token=token)
+        if restored_user != user or public("/.well-known/jwks.json")["keys"] != original_keys:
+            raise RuntimeError("Restored identity or RSA keys changed")
+        if not public("/api/v1/audit/events", token=token)["items"]:
+            raise RuntimeError("Restored history missing")
+        print("PASS restored key material, identity, audit, live session and prior revocation", flush=True)
+
+        command(["stop", "--timeout", "10", "postgres"])
+        try:
+            for path, data in (("/api/v1/internal/tokens/introspect", None),
+                               ("/api/v1/internal/authorization/check", {"operation": "WRITE",
+                                 "resourceUris": ["urn:lexo:compose-smoke"]})):
+                problem = internal(path, data, token, expected=503)
+                if problem.get("code") != "AUTH_SERVICE_UNAVAILABLE":
+                    raise RuntimeError("Database outage must return a sanitized unavailable problem")
+            if public("/api/v1/auth/me", token=token, expected=503).get("code") != "AUTH_SERVICE_UNAVAILABLE":
+                raise RuntimeError("Public authentication did not fail closed")
+            if internal("/actuator/health/readiness", method="GET", expected=503)["status"] != "DOWN":
+                raise RuntimeError("Database outage must mark readiness DOWN")
+            if internal("/actuator/health/liveness", method="GET")["status"] != "UP":
+                raise RuntimeError("Database outage must preserve process liveness")
+            print("PASS real PostgreSQL outage: protected APIs 503, readiness DOWN, liveness UP", flush=True)
+        finally:
+            command(["start", "postgres"])
+        wait_ready()
+        internal("/api/v1/internal/tokens/introspect", token=token)
+        decision = internal("/api/v1/internal/authorization/check", {"operation": "WRITE",
+                            "resourceUris": ["urn:lexo:compose-smoke"]}, token)
+        if not decision["allowed"]:
+            raise RuntimeError("Authorization did not recover after database restart")
+        print("PASS database restart recovers readiness and authorization without restarting Auth", flush=True)
+
+        # The consumed ancestor must remain consumed after restoring the refresh ledger.
+        internal("/api/v1/auth/refresh", expected=401, headers={"Origin": base, "X-CSRF-Token": csrf,
+                 "Cookie": "lexo_refresh=" + old_refresh + "; XSRF-TOKEN=" + csrf})
+        internal("/api/v1/internal/tokens/introspect", token=token, expected=401)
+        jar.clear()
+        csrf = public("/api/v1/auth/csrf")["csrfToken"]
+        fresh = public("/api/v1/auth/login", "POST", {"username": "smoke.admin", "password": password}, csrf=csrf)
+        public("/api/v1/auth/logout", "POST", token=fresh["accessToken"], csrf=fresh["csrfToken"], expected=204)
+        internal("/api/v1/internal/tokens/introspect", token=fresh["accessToken"], expected=401)
+        print("PASS restored refresh replay revokes the family; fresh login/logout remain functional", flush=True)
 
 
 if __name__ == "__main__":

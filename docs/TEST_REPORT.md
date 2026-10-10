@@ -1,4 +1,52 @@
-# Rapporto verifiche — 10 ottobre 2026, incremento0.5.0
+# Rapporto verifiche — 10 ottobre 2026, incremento0.6.0
+
+Sesto incremento: `mvn clean verify` **PASS**, 112 test, 0 errori, 0 fallimenti,
+0 saltati: 16 CoreSecurityTest,3 DatabaseSettingsTest,3 SecuritySettingsTest,
+1 OpenApiContractTest,3 RetentionSettingsTest,6 RequestBodyLimitTest,
+7 HttpSecurityBoundaryTest,73 AuthIntegrationIT. PostgreSQL18.6 via Testcontainers,
+Temurin21/macOS arm64 e cache Maven isolata; nessun database condiviso/GraphDB.
+
+8 nuove verifiche:
+
+- Default timeout finiti, vincoli/intervalli, zero rifiutato e override JDBC URL
+  anche con chiave percent-encoded vietati; parametri TLS ammessi.
+- Valori effettivi verificati sul pool Hikari, driver PostgreSQL e JdbcTemplate.
+- `pg_sleep(10)` cancellata dal timeout query5s; INSERT precedente nella stessa
+  transazione annullato, connessione e autenticazione ancora utilizzabili.
+- Errore di apertura transazione, anche incapsulato nel filtro:503 sanificato;
+  audit impossibile non trasforma il503 o un401 già emesso; advice MVC503.
+
+Build Docker0.6.0: PASS. Compose `lexo-auth-sixth-test` su loopback18081:
+smoke `--retention --recovery` PASS. `pg_dump -Fc`, `pg_restore --single-transaction`
+in un nuovo DB, con Auth fermo durante lo snapshot; uguaglianza di conteggi e
+checksum dei contenuti di tutte le15 tabelle pubbliche, inclusa Flyway, prima
+dello startup. Copie dei secret0600 caricate da un processo Auth ricreato sul DB
+ripristinato: JWKS identico, identità/profilo/audit, JWT valido e JWT già revocato
+conservati; antenato refresh consumato ancora riconosciuto e replay revoca la
+famiglia; nuovo login/logout consistente. Il DB sorgente non viene sovrascritto.
+
+Interruzione reale con stop PostgreSQL: introspection, authorization/check e
+auth/me rispondono503 `AUTH_SERVICE_UNAVAILABLE`, readiness DOWN e liveness UP.
+Riavvio PostgreSQL: readiness UP, stesso JWT valido e autorizzazione consentita
+senza riavviare Auth. Il primo smoke aveva rivelato500 per
+`CannotCreateTransactionException`, non derivata da DataAccessException: corretto
+nei filtri/advice, aggiunti i test sopra e ripetute suite/build/smoke con successo.
+
+Superati anche i controlli precedenti di bootstrap/setup/CSRF, proxy, body/CORS,
+presenza/profilo/audit, retention, riavvio Auth e logout. Container/network/volume
+di prova rimossi. Log: `/private/tmp/lexo-auth-sixth-{verify,build,smoke,cleanup}.log`.
+Python/JSON/CI YAML syntax, Compose config e `git diff --check`: PASS.
+OpenAPI0.6.0 verificato; nessuna nuova API REST/migrazione/segreto.
+LexO-server invariato; CI aggiornata ma esecuzione GitHub NON_RUN.
+
+Limiti: dump di fixture non cifrato nel container sacrificabile, copie chiavi in
+directory temporanea protetta; cifratura/storage/recovery point/time/promozione
+produzione non verificati. Checksum di uguaglianza, non attestazione crittografica
+del backup. Nessun kill durante refresh/ingest o guasto di rete con connessioni
+bloccate, né test di carico. P08 PASS in ambiente di prova; A31 PASS lato Auth,
+integrazione LexO-server NOT_RUN. La release v1 resta incompleta.
+
+## Evidenze del quinto incremento — 0.5.0
 
 Quinto incremento: `mvn clean verify` **PASS**, 104 test, 0 errori, 0 fallimenti,
 0 saltati: 16 CoreSecurityTest, 3 SecuritySettingsTest, 1 OpenApiContractTest,
@@ -149,7 +197,7 @@ PARZIALE indica che solo una parte del criterio originale è presente/eseguita.
 | A21 | PARZIALE | Password reset revoca tutte; logout-all/disable HTTP da estendere |
 | A22 | PASS locale | Tutti i jti non scaduti coperti da paginazione; cursor firmati/tamper e revoca all verificati |
 | A23–A30 | PARZIALE | URI esatte/fragment, grant atomici/idempotenti, revoca e cambio ruolo live, catalogo inattivo, ALL, admin globale; estendere matrice completa |
-| A31 | NOT_RUN | Policy503 implementata; outage DB/restart non testati |
+| A31 | PARZIALE | PASS lato Auth: outage PostgreSQL reale503 e recupero senza riavvio Auth; indisponibilità auth/rete e comportamento LexO-server NOT_RUN |
 | A32 | PASS locale | Chiave servizio assente e origine browser rifiutate |
 | A33 | PARZIALE | Chiave e JWT validi accettati; Bearer assente negato su check; JWT falsificato unit; estendere matrice HTTP |
 | A34,A35,A36 | PARZIALE | Online globale anche VIEWER senza URI e revoca; sequenza completa heartbeat/finestra da estendere |
@@ -159,7 +207,8 @@ PARZIALE indica che solo una parte del criterio originale è presente/eseguita.
 | A40 | PASS locale | Staging non modifica catalogo; timeout ABORTED persistito senza deattivazioni; completamento atomico/idempotente |
 | L24,L25,L27,L28,L29 (lato auth) | PASS locale | Deduplica canonica, conflitto rollback batch, redazione READ ALL, attore DELETED, redazione secret/troncamento64KiB |
 | L01–L35 (end-to-end) | NOT_RUN | Nessun LexO-server/GraphDB; outbox e consegna reale non verificati |
-| P01–P08 | NOT_RUN | Performance, fault injection, scanner e restore residui; smoke di riavvio semplice auth PASS |
+| P01–P07 | NOT_RUN | Performance, kill durante refresh/ingest, scanner e guasti di rete residui; smoke riavvio/outage PostgreSQL PASS |
+| P08 | PASS locale | Dump/restore nuovo DB con copie RSA e secret; tabelle, login/sessioni, revoche e replay consistenti; produzione non verificata |
 | S01–S14 | NOT_RUN | Test LexO-server fuori perimetro di questo intervento |
 
 Verifiche aggiuntive PASS: API/OpenAPI coerenti senza route non implementate pubblicizzate,

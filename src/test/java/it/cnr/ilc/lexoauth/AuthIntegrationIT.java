@@ -94,6 +94,24 @@ class AuthIntegrationIT {
         assertThat(db.queryForObject("SELECT count(*) FROM users WHERE role='ADMINISTRATOR'",Integer.class)).isEqualTo(1);
         assertThat(db.queryForObject("SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('users','resource_catalog','user_resources','sessions','refresh_tokens','access_tokens','password_change_challenges','login_attempts','resource_sync_runs','resource_sync_items','audit_events','security_events')",Integer.class)).isEqualTo(12);
     }
+    @Test void databaseTimeoutsReachRealPoolDriverAndJdbcTemplate() {
+        var pool=(com.zaxxer.hikari.HikariDataSource)db.getDataSource();
+        assertThat(pool.getConnectionTimeout()).isEqualTo(3000);
+        assertThat(pool.getValidationTimeout()).isEqualTo(1000);
+        assertThat(pool.getDataSourceProperties().getProperty("connectTimeout")).isEqualTo("3");
+        assertThat(pool.getDataSourceProperties().getProperty("socketTimeout")).isEqualTo("10");
+        assertThat(db.getQueryTimeout()).isEqualTo(5);
+    }
+    @Test void queryTimeoutRollsBackMutationAndLeavesDatabaseUsable() {
+        UUID event=UUID.randomUUID();
+        assertThatThrownBy(()->new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(status->{
+            db.update("INSERT INTO security_events(id,type,request_id,result) VALUES(?,'LOGIN_FAILURE','query-timeout','DENIED')",event);
+            db.queryForObject("SELECT pg_sleep(10)",Object.class);
+        })).isInstanceOf(org.springframework.dao.QueryTimeoutException.class);
+        assertThat(db.queryForObject("SELECT count(*) FROM security_events WHERE id=?",Long.class,event)).isZero();
+        assertThat(db.queryForObject("SELECT 1",Integer.class)).isEqualTo(1);
+        assertThat(identity.authenticate(adminToken(),false).user().id()).isEqualTo(admin.user().id());
+    }
     @Test void A03_A04_A05_createRolesCaseUniquenessAndLogicalDelete() {
         for(Role role:Role.values()) assertThat(create("user."+role.name().toLowerCase(Locale.ROOT),role,List.of()).role()).isEqualTo(role);
         var user=create("Maria",Role.EDITOR,List.of());

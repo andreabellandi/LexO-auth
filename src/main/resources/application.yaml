@@ -8,12 +8,27 @@ spring:
     url: ${DB_URL}
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
+    hikari:
+      connection-timeout: ${lexo.database.pool-timeout-ms}
+      validation-timeout: ${lexo.database.validation-timeout-ms}
+      data-source-properties:
+        connectTimeout: ${lexo.database.connect-timeout-seconds}
+        socketTimeout: ${lexo.database.socket-timeout-seconds}
+  jdbc:
+    template:
+      query-timeout: ${lexo.database.query-timeout-seconds}s
   flyway:
     enabled: true
   jackson:
     deserialization:
       fail-on-unknown-properties: true
 lexo:
+  database:
+    pool-timeout-ms: ${DB_POOL_TIMEOUT_MS:3000}
+    validation-timeout-ms: ${DB_VALIDATION_TIMEOUT_MS:1000}
+    connect-timeout-seconds: ${DB_CONNECT_TIMEOUT_SECONDS:3}
+    socket-timeout-seconds: ${DB_SOCKET_TIMEOUT_SECONDS:10}
+    query-timeout-seconds: ${DB_QUERY_TIMEOUT_SECONDS:5}
   security:
     state-key-file: ${LEXO_STATE_KEY_FILE}
     argon-memory-kib: ${ARGON_MEMORY_KIB:19456}

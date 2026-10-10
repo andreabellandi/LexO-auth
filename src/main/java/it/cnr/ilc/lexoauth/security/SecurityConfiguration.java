@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.util.*;
 import org.springframework.context.annotation.*;
 import org.springframework.dao.DataAccessException;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -90,7 +91,7 @@ public class SecurityConfiguration {
                             chain.doFilter(req,res);
                         } catch(ApiException ex) { if(ex instanceof RateLimitException rate) res.setHeader("Retry-After",Long.toString(rate.retryAfterSeconds()));
                             Problems.write(req,res,ex.status(),ex.code(),mapper); }
-                        catch(DataAccessException ex) { Problems.write(req,res,503,"AUTH_SERVICE_UNAVAILABLE",mapper); }
+                        catch(DataAccessException | CannotCreateTransactionException ex) { Problems.write(req,res,503,"AUTH_SERVICE_UNAVAILABLE",mapper); }
                         finally { SecurityContextHolder.clearContext(); }
                     }
                 },UsernamePasswordAuthenticationFilter.class);
