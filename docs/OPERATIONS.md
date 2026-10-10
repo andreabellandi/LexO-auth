@@ -2,8 +2,8 @@
 
 Generare chiavi in directory esclusa da Git: `sh scripts/generate-dev-secrets.sh ./secrets`.
 Conservare RSA privata e secret in storage persistente; non rigenerare al riavvio.
-Flyway esegue V1–V3 automaticamente. Il bootstrap CLI funziona anche senza web server:
-`java -jar target/lexo-auth-0.3.0-SNAPSHOT.jar create-admin --username nome.admin`.
+Flyway esegue V1–V4 automaticamente. Il bootstrap CLI funziona anche senza web server:
+`java -jar target/lexo-auth-0.4.0-SNAPSHOT.jar create-admin --username nome.admin`.
 Richiede la stessa configurazione del servizio; password letta da console senza eco oppure stdin.
 La ripetizione, se esiste già un admin anche disabilitato, non crea un altro account.
 
@@ -67,4 +67,60 @@ Un benchmark sistematico con carico concorrente resta da eseguire.
 I limiti .env.example sono persistenti e operano anche fra istanze. I lock acquisiscono
 le chiavi in ordine per evitare inversioni. Le quote HTTP sono committate prima delle
 mutazioni; il loro rollback non restituisce quota. Non eliminare contatori attivi per
-sbloccare involontariamente abuso. La retention di questi contatori resta da configurare.
+sbloccare involontariamente abuso. La retention elimina solo contatori oltre la finestra e il periodo di conservazione
+configurato, mantenendo i blocchi ancora attivi.
+
+## Retention — incremento 0.4.0
+
+Il job parte dopo il primo intervallo, poi attende lo stesso intervallo dopo ogni
+esecuzione. È attivo per default; configurazione acquisita all'avvio del processo:
+
+| Variabile | Default | Significato e intervallo ammesso |
+|---|---|---|
+| RETENTION_ENABLED | true | Abilita la pulizia; false sospende tutte le eliminazioni |
+| RETENTION_AUDIT_MONTHS | 24 | Mesi di calendario, 1–1200 |
+| RETENTION_SECURITY_DAYS | 90 | Giorni per eventi di sicurezza, 1–36500 |
+| RETENTION_ACCESS_HOURS | 24 | Ore dopo scadenza access/challenge, 24–87600 |
+| RETENTION_SESSION_DAYS | 30 | Giorni dopo scadenza assoluta sessione e dei suoi refresh, 1–36500 |
+| RETENTION_COUNTER_HOURS | 24 | Ore aggiuntive oltre fine finestra/blocco, 1–87600 |
+| RETENTION_BATCH_SIZE | 1000 | Righe per tabella/scope, o sessioni per ciclo, 1–10000 |
+| RETENTION_INTERVAL_MS | 60000 | Intervallo in millisecondi, 1000–86400000 |
+
+Le proprietà corrispondenti sono `lexo.retention.enabled`, `audit-months`,
+`security-days`, `access-hours`, `session-days`, `counter-hours`, `batch-size`,
+`interval-ms`. Valori fuori intervallo impediscono l'avvio. Le variabili sono
+inoltrate anche da Compose. Il flag è distinto da `lexo.history.enabled`, pianificato
+per il futuro LexO-server: sospendere la pulizia non sospende la registrazione audit.
+
+Audit applicativi eliminabili solo quando **sia occurred_at sia received_at**
+superano il periodo: un evento consegnato tardi rimane conservato per almeno
+24 mesi dalla ricezione con il default. Security events usano occurred_at.
+I batch successivi smaltiscono gli arretrati, senza cancellare utenti, catalogo,
+grant o sync; gli identificativi degli utenti cancellati logicamente restano.
+La deduplica ingest si basa sugli eventi conservati: dopo retention non garantisce
+il riconoscimento di un eventId eliminato. Non riprodurre arbitrariamente vecchi
+batch già confermati oltre il periodo di conservazione.
+
+Gli access token e i challenge rimangono almeno 24 ore dopo la scadenza, anche se
+usati/revocati. Una sessione viene eliminata solo oltre il periodo dalla scadenza
+assoluta e quando tutti i suoi refresh e access token hanno superato i rispettivi
+periodi. Le catene refresh vengono eliminate insieme alla sessione: token già
+consumati restano riconoscibili anche se scaduti mentre la sessione è ancora usabile.
+La retention delle sessioni è conservativa: la sola revoca o scadenza idle non
+anticipa la soglia basata sulla scadenza assoluta. Il batch limita il numero di
+sessioni, non il numero dei relativi token figli, eliminati atomicamente.
+
+I contatori login sono eliminabili solo oltre finestra e blocco più il periodo
+aggiuntivo; quelli request solo oltre la finestra dello scope più il periodo.
+Scope sconosciuti vengono conservati. Le righe già bloccate da altre transazioni
+sono saltate; un advisory lock transazionale consente un solo job per database.
+Ogni ciclo è atomico, con timeout transazionale di 30 secondi: un fallimento
+annulla tutte le eliminazioni. Dopo un commit con eliminazioni il log
+`Retention committed` riporta solo conteggi per tabella, senza identità o payload.
+Monitorare errori del job e crescita tabelle per adeguare batch/intervallo;
+nessuna nuova API REST consente di cancellare audit.
+
+Su installazioni esistenti V4 aggiunge indici e il job applica i default anche
+agli arretrati. Per sospendere la pulizia prima di un upgrade impostare
+`RETENTION_ENABLED=false`; predisporre backup e la policy di conservazione prima
+di riattivarla. La retention non esegue export né anonimizzazione.

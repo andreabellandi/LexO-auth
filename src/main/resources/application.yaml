@@ -33,6 +33,15 @@ lexo:
     admin-window-seconds: ${ADMIN_WINDOW_SECONDS:60}
   operations:
     sync-timeout-seconds: ${RESOURCE_SYNC_TIMEOUT_SECONDS:3600}
+  retention:
+    enabled: ${RETENTION_ENABLED:true}
+    audit-months: ${RETENTION_AUDIT_MONTHS:24}
+    security-days: ${RETENTION_SECURITY_DAYS:90}
+    access-hours: ${RETENTION_ACCESS_HOURS:24}
+    session-days: ${RETENTION_SESSION_DAYS:30}
+    counter-hours: ${RETENTION_COUNTER_HOURS:24}
+    batch-size: ${RETENTION_BATCH_SIZE:1000}
+    interval-ms: ${RETENTION_INTERVAL_MS:60000}
   issuer: ${JWT_ISSUER}
   audience: ${JWT_AUDIENCE:lexo-server}
   private-key-file: ${JWT_PRIVATE_KEY_FILE}

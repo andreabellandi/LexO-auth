@@ -2,6 +2,12 @@
 
 LexO-server non è stato modificato. Nessuna protezione delle sue API RDF è stata attivata.
 
+Requisito aggiuntivo del 10 ottobre 2026: in SECURED lo storico RDF sarà
+configurabile; in STANDALONE dovrà essere disattivo. Le combinazioni, il flag
+proposto e la gestione outbox sono nel [piano dedicato](HISTORY_CONFIGURATION_PLAN.md).
+Il selettore non è ancora implementato e non disattiverà i controlli di sicurezza
+o gli audit prodotti direttamente da LexO-auth.
+
 Endpoint auth disponibili:
 
 - GET /.well-known/jwks.json: RSA pubbliche.

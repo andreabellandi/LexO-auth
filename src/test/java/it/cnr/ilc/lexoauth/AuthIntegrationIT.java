@@ -49,6 +49,7 @@ class AuthIntegrationIT {
         r.add("lexo.private-key-file",()->TestKeys.PRIVATE.toString()); r.add("lexo.active-kid",()->"test-key");
         r.add("lexo.service-key-file",()->TestKeys.SERVICE.toString());r.add("lexo.security.state-key-file",()->TestKeys.STATE.toString()); r.add("lexo.allowed-origins",()->"http://localhost:3000");
         r.add("lexo.cookie-secure",()->false);
+        r.add("lexo.retention.interval-ms",()->3600000);
     }
     @Autowired BootstrapAdmin bootstrap;
     @Autowired JdbcTemplate db;
@@ -71,6 +72,7 @@ class AuthIntegrationIT {
     @Autowired it.cnr.ilc.lexoauth.security.Secrets secrets;
     @Autowired it.cnr.ilc.lexoauth.config.SecurityProperties securitySettings;
     @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
+    @Autowired it.cnr.ilc.lexoauth.operations.RetentionService retention;
     LiveIdentity.Principal admin;
     @BeforeEach void reset() {
         db.execute("TRUNCATE request_limits,users,resource_catalog,user_resources,sessions,refresh_tokens,access_tokens,password_change_challenges,login_attempts,resource_sync_runs,resource_sync_items,audit_events,security_events CASCADE");
@@ -477,6 +479,7 @@ class AuthIntegrationIT {
                 assertThat(db.queryForObject("SELECT count(*) FROM "+schema+".flyway_schema_history WHERE success AND version='2'",Integer.class)).isEqualTo(1);
                 assertThat(db.queryForObject("SELECT count(*) FROM "+schema+".request_limits",Integer.class)).isZero();
                 assertThat(db.queryForObject("SELECT count(*) FROM "+schema+".flyway_schema_history WHERE success AND version='3'",Integer.class)).isEqualTo(1);
+                assertThat(db.queryForObject("SELECT count(*) FROM "+schema+".flyway_schema_history WHERE success AND version='4'",Integer.class)).isEqualTo(1);
             } finally { configuration.target(org.flywaydb.core.api.MigrationVersion.LATEST).load().clean(); }
         }
     }
@@ -635,6 +638,171 @@ class AuthIntegrationIT {
         authorization.check(p,new AuthorizationService.Check(AuthorizationService.Operation.WRITE,List.of(ROOT)),"metric-deny");
         assertThat(metrics.counter("auth_authorization_denied").count()).isEqualTo(denied+1);
         assertThat(metrics.getMeters().stream().filter(m->m.getId().getName().startsWith("auth_")).flatMap(m->m.getId().getTags().stream())).isEmpty();
+    }
+    private long rows(String table) {
+        return db.queryForObject("SELECT count(*) FROM "+table,Long.class);
+    }
+    private UUID retentionEvent(String occurred,String received) {
+        UUID id=UUID.randomUUID();
+        db.update("INSERT INTO audit_events(event_id,payload_hash,occurred_at,received_at,event_type,result,source,request_id) "
+                +"VALUES(?,repeat('a',64),now()-?::interval,now()-?::interval,'UPDATE','COMMITTED','LEXO_SERVER','retention-test')",id,occurred,received);
+        return id;
+    }
+    private UUID expiredSession(String age) {
+        UUID id=UUID.randomUUID();
+        db.update("INSERT INTO sessions(id,user_id,absolute_expires_at) VALUES(?,?,now()-?::interval)",id,admin.user().id(),age);
+        return id;
+    }
+    private UUID retainedRefresh(UUID session,String age) {
+        UUID id=UUID.randomUUID();
+        db.update("INSERT INTO refresh_tokens(id,family_id,session_id,token_hash,expires_at) VALUES(?,?,?,?,now()-?::interval)",
+                id,session,session,it.cnr.ilc.lexoauth.security.Secrets.hash(id.toString()),age);
+        return id;
+    }
+    private it.cnr.ilc.lexoauth.config.RetentionProperties retentionSettings(boolean enabled,int batch) {
+        return new it.cnr.ilc.lexoauth.config.RetentionProperties(enabled,24,90,24,30,24,batch,60000);
+    }
+    private Map<String,Integer> customRetention(it.cnr.ilc.lexoauth.config.RetentionProperties settings) {
+        return new org.springframework.transaction.support.TransactionTemplate(transactions).execute(status->
+                new it.cnr.ilc.lexoauth.operations.RetentionService(db,settings,securitySettings).clean());
+    }
+    @Test void retentionDeletesOnlyExpiredAuditAndPreservesLateDelivery() {
+        UUID old=retentionEvent("25 months","25 months");
+        UUID late=retentionEvent("25 months","1 minute");
+        UUID fresh=retentionEvent("23 months","25 months");
+        db.update("INSERT INTO security_events(id,occurred_at,type,request_id,result) VALUES(?,now()-interval '91 days','LOGIN_FAILURE','retention-test','DENIED')",UUID.randomUUID());
+        var removed=retention.clean();
+        assertThat(removed.get("audit_events")).isEqualTo(1);
+        assertThat(removed.get("security_events")).isEqualTo(1);
+        assertThat(db.queryForList("SELECT event_id FROM audit_events WHERE event_id IN (?,?,?)",UUID.class,old,late,fresh)).containsExactlyInAnyOrder(late,fresh);
+        assertThat(retention.clean().values()).allMatch(count->count==0);
+        assertThat(identity.authenticate(adminToken(),false).user().id()).isEqualTo(admin.user().id());
+    }
+    @Test void retentionPreservesExpiredRefreshAncestorForReplayOnLiveSession() {
+        var login=auth.login("admin.one",NEXT,"192.0.2.82","retention-test");
+        var rotated=auth.refresh(login.refresh(),"retention-test");
+        db.update("UPDATE refresh_tokens SET expires_at=now()-interval '31 days' WHERE token_hash=?",it.cnr.ilc.lexoauth.security.Secrets.hash(login.refresh()));
+        assertThat(retention.clean().get("refresh_tokens")).isZero();
+        assertThatThrownBy(()->auth.refresh(login.refresh(),"retention-replay")).hasMessage("REFRESH_TOKEN_REUSE");
+        assertThatThrownBy(()->identity.authenticate(rotated.accessToken(),false)).hasMessage("SESSION_REVOKED");
+    }
+    @Test void retentionRemovesCompleteRefreshChainAndKeepsIdentityAndHistory() {
+        var user=create("retention.deleted",Role.EDITOR,List.of());var login=ordinary(user.username());
+        auth.refresh(login.refresh(),"retention-test");users.delete(admin,user.id(),"retention-test");
+        db.update("UPDATE sessions SET absolute_expires_at=now()-interval '31 days' WHERE id=?",login.sessionId());
+        db.update("UPDATE refresh_tokens SET expires_at=now()-interval '31 days' WHERE session_id=?",login.sessionId());
+        db.update("UPDATE access_tokens SET expires_at=now()-interval '31 days' WHERE session_id=?",login.sessionId());
+        long audit=rows("audit_events");
+        var removed=retention.clean();
+        assertThat(removed.get("sessions")).isEqualTo(1);
+        assertThat(removed.get("refresh_tokens")).isEqualTo(2);
+        assertThat(db.queryForObject("SELECT count(*) FROM refresh_tokens WHERE session_id=?",Long.class,login.sessionId())).isZero();
+        assertThat(users.view(user.id()).state()).isEqualTo("DELETED");
+        assertThat(rows("audit_events")).isEqualTo(audit);
+        assertThatThrownBy(()->auth.refresh(login.refresh(),"retention-test")).hasMessage("INVALID_TOKEN");
+        auth.logout(login.sessionId(),"retention-test"); // Gone sessions remain an idempotent logout.
+    }
+    @Test void retentionKeepsRecentRevocationsAndTokensWithinDiagnosticWindow() {
+        UUID recent=expiredSession("29 days"),oldWithRecentRefresh=expiredSession("31 days"),oldWithAccess=expiredSession("31 days");
+        retainedRefresh(recent,"31 days");retainedRefresh(oldWithRecentRefresh,"29 days");
+        db.update("UPDATE sessions SET revoked_at=now() WHERE id=?",recent);
+        db.update("INSERT INTO access_tokens(jti,session_id,issued_at,expires_at) VALUES(?,?,now(),now()-interval '23 hours')",UUID.randomUUID(),oldWithAccess);
+        assertThat(retention.clean().get("sessions")).isZero();
+        assertThat(db.queryForObject("SELECT count(*) FROM sessions WHERE id IN (?,?,?)",Long.class,recent,oldWithRecentRefresh,oldWithAccess)).isEqualTo(3);
+    }
+    @Test void retentionKeepsSessionAdministrationConsistentAfterRemoval() {
+        UUID expired=expiredSession("31 days");retainedRefresh(expired,"31 days");
+        assertThat(retention.clean().get("sessions")).isEqualTo(1);
+        assertThatThrownBy(()->sessionAdmin.revoke(admin,admin.user().id(),
+                new SessionAdministration.Revoke(expired,null,"retention-test"),"test")).hasMessage("SESSION_NOT_FOUND");
+        sessionAdmin.revoke(admin,admin.user().id(),new SessionAdministration.Revoke(null,true,"retention-test"),"test");
+        assertThatThrownBy(()->identity.authenticate(adminToken(),false)).hasMessage("SESSION_REVOKED");
+    }
+    @Test void retentionAccessAndSetupLedgerKeepAtLeast24HoursAfterExpiry() {
+        for(String age:List.of("25 hours","23 hours","-1 hour")) {
+            db.update("INSERT INTO access_tokens(jti,session_id,issued_at,expires_at) VALUES(?,?,now()-interval '2 days',now()-?::interval)",UUID.randomUUID(),admin.claims().sid(),age);
+            db.update("INSERT INTO password_change_challenges(jti,user_id,session_id,issued_at,expires_at,used_at) VALUES(?,?,?,now()-interval '2 days',now()-?::interval,now())",UUID.randomUUID(),admin.user().id(),UUID.randomUUID(),age);
+        }
+        long access=rows("access_tokens"),challenges=rows("password_change_challenges");
+        var removed=retention.clean();
+        assertThat(removed.get("access_tokens")).isEqualTo(1);
+        assertThat(removed.get("password_change_challenges")).isEqualTo(1);
+        assertThat(rows("access_tokens")).isEqualTo(access-1);
+        assertThat(rows("password_change_challenges")).isEqualTo(challenges-1);
+    }
+    @Test void retentionPreservesActiveLimitsAndBlocks() {
+        assertThatThrownBy(()->auth.login("unknown.retention",NEXT,"192.0.2.83","test")).hasMessage("INVALID_CREDENTIALS");
+        db.update("UPDATE login_attempts SET window_started_at=now()-interval '2 days',blocked_until=now()+interval '1 hour'");
+        db.update("INSERT INTO login_attempts(principal_key,ip_key,window_started_at,failed_count) VALUES(repeat('a',64),repeat('b',64),now()-interval '2 days',5)");
+        limits.consume("password","retention-subject","192.0.2.84",null,"test");
+        db.update("INSERT INTO request_limits(scope,subject_key,window_started_at,request_count) VALUES('password',repeat('c',64),now()-interval '2 days',5),('unknown',repeat('d',64),now()-interval '2 days',100)");
+        var removed=retention.clean();
+        assertThat(removed.get("login_attempts")).isEqualTo(1);
+        assertThat(removed.get("request_limits")).isEqualTo(1);
+        assertThatThrownBy(()->auth.login("unknown.retention",NEXT,"192.0.2.83","test")).hasMessage("RATE_LIMITED");
+        assertThat(db.queryForObject("SELECT count(*) FROM request_limits WHERE scope='password'",Integer.class)).isEqualTo(2);
+        assertThat(db.queryForObject("SELECT count(*) FROM request_limits WHERE scope='unknown'",Integer.class)).isEqualTo(1);
+    }
+    @Test void retentionCanBeDisabledAndDrainsBoundedBatches() {
+        for(int i=0;i<3;i++) retentionEvent("25 months","25 months");
+        long initial=rows("audit_events");
+        assertThat(customRetention(retentionSettings(false,2))).isEmpty();
+        assertThat(rows("audit_events")).isEqualTo(initial);
+        assertThat(customRetention(retentionSettings(true,2)).get("audit_events")).isEqualTo(2);
+        assertThat(customRetention(retentionSettings(true,2)).get("audit_events")).isEqualTo(1);
+        assertThat(customRetention(retentionSettings(true,2)).get("audit_events")).isZero();
+    }
+    @Test void retentionSupportsInstallationSpecificDurations() {
+        retentionEvent("2 months","2 months");
+        var shortPolicy=new it.cnr.ilc.lexoauth.config.RetentionProperties(true,1,2,48,60,48,1000,60000);
+        UUID session=expiredSession("31 days");retainedRefresh(session,"31 days");
+        db.update("INSERT INTO security_events(id,occurred_at,type,request_id,result) VALUES(?,now()-interval '3 days','LOGIN_FAILURE','test','DENIED')",UUID.randomUUID());
+        var removed=customRetention(shortPolicy);
+        assertThat(removed.get("audit_events")).isEqualTo(1);
+        assertThat(removed.get("security_events")).isEqualTo(1);
+        assertThat(removed.get("sessions")).isZero();
+    }
+    @Test void retentionRollbackRestoresEveryStore() {
+        retentionEvent("25 months","25 months");UUID session=expiredSession("31 days");retainedRefresh(session,"31 days");
+        long audit=rows("audit_events"),sessions=rows("sessions"),refresh=rows("refresh_tokens");
+        new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(status->{
+            assertThat(retention.clean().get("sessions")).isEqualTo(1);status.setRollbackOnly();
+        });
+        assertThat(rows("audit_events")).isEqualTo(audit);
+        assertThat(rows("sessions")).isEqualTo(sessions);
+        assertThat(rows("refresh_tokens")).isEqualTo(refresh);
+    }
+    @Test void retentionSkipsRowsLockedByAnActiveTransaction() throws Exception {
+        UUID session=expiredSession("31 days");retainedRefresh(session,"31 days");
+        var locked=new CountDownLatch(1);var release=new CountDownLatch(1);
+        try(var executor=Executors.newSingleThreadExecutor()) {
+            var holder=executor.submit(()->new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(status->{
+                db.queryForMap("SELECT id FROM sessions WHERE id=? FOR UPDATE",session);locked.countDown();
+                try { assertThat(release.await(15,TimeUnit.SECONDS)).isTrue(); } catch(InterruptedException e) { throw new RuntimeException(e); }
+            }));
+            try {
+                assertThat(locked.await(5,TimeUnit.SECONDS)).isTrue();
+                assertThat(retention.clean().get("sessions")).isZero();
+            } finally { release.countDown(); }
+            holder.get(15,TimeUnit.SECONDS);
+        }
+        assertThat(retention.clean().get("sessions")).isEqualTo(1);
+    }
+    @Test void retentionConcurrentWorkersUseOneDatabaseLock() throws Exception {
+        UUID event=retentionEvent("25 months","25 months");
+        var locked=new CountDownLatch(1);var release=new CountDownLatch(1);
+        try(var executor=Executors.newSingleThreadExecutor()) {
+            var holder=executor.submit(()->new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(status->{
+                db.execute("SELECT pg_advisory_xact_lock(704198260104::bigint)");locked.countDown();
+                try { assertThat(release.await(15,TimeUnit.SECONDS)).isTrue(); } catch(InterruptedException e) { throw new RuntimeException(e); }
+            }));
+            try {
+                assertThat(locked.await(5,TimeUnit.SECONDS)).isTrue();assertThat(retention.clean()).isEmpty();
+                assertThat(db.queryForObject("SELECT count(*) FROM audit_events WHERE event_id=?",Integer.class,event)).isEqualTo(1);
+            } finally { release.countDown(); }
+            holder.get(15,TimeUnit.SECONDS);
+        }
+        assertThat(retention.clean().get("audit_events")).isEqualTo(1);
     }
     @Test void requestQuotaSurvivesBusinessRollbackButRevocationMetricDoesNot() {
         double before=metrics.counter("auth_revocation").count();

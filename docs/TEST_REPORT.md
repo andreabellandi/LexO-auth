@@ -1,4 +1,48 @@
-# Rapporto verifiche — 10 ottobre 2026, incremento0.3.0
+# Rapporto verifiche — 10 ottobre 2026, incremento0.4.0
+
+Quarto incremento: `mvn clean verify` **PASS**, 85 test, 0 errori, 0 fallimenti,
+0 saltati: 16 CoreSecurityTest, 3 SecuritySettingsTest, 1 OpenApiContractTest,
+3 RetentionSettingsTest, 62 AuthIntegrationIT. Testcontainers PostgreSQL18.6,
+Temurin21, cache Maven isolata in `/private/tmp/lexo-auth-m2`.
+Il primo tentativo nella sandbox non poteva raggiungere Docker; la verifica finale
+è stata eseguita con accesso autorizzato al socket Desktop, DOCKER_HOST esplicito.
+Nessun database di sviluppo o GraphDB utilizzato.
+
+Nuove verifiche (15 test):
+
+- Binding dei default e disabilitazione, soglie validate e limite batch.
+- Audit scaduti eliminati solo oltre entrambe le date; eventi consegnati tardi,
+  audit recenti e identità/sessione attiva preservati; pulizia ripetuta idempotente.
+- Catena refresh scaduta mantenuta su sessione viva: replay ancora rilevato e
+  revoca dei nuovi JWT; intera catena eliminata su sessione oltre conservazione.
+- Identità cancellata logicamente e storico correlato preservati dopo la pulizia;
+  refresh eliminato negato, logout idempotente e revoca di sessione assente 404.
+- Revoche recenti e token entro le finestre conservati; ledger access/challenge
+  non rimossi prima delle 24 ore dopo scadenza; soglie personalizzate rispettate.
+- Contatori e blocchi attivi preservati, scope sconosciuti conservati; arretrati
+  smaltiti in batch; rollback ripristina tutte le tabelle; sessioni bloccate da
+  altre transazioni saltate e due worker serializzati tramite advisory lock DB.
+
+Flyway V1–V4: PASS su schema vuoto e upgrade da V1. V4 aggiunge indici senza
+account/segreti predefiniti. Le prove di crash durante il job, performance su
+volumi grandi, export/anonimizzazione e backup/restore restano NOT_RUN.
+Log verifica: `/private/tmp/lexo-auth-fourth-verify.log`; report JUnit in target.
+Nessuna nuova route REST; OpenAPI versione0.4.0, contratti esistenti verificati.
+Il selettore storico RDF del nuovo piano è non implementato: H01–H07 NOT_RUN.
+
+Build Docker multistage0.4.0: PASS. Compose reale isolato `lexo-auth-fourth-test`
+su loopback18081: PASS, PostgreSQL18.6, auth/proxy healthy. Smoke `--retention`:
+PASS, evento sintetico oltre24 mesi eliminato dal job e recente preservato,
+riepilogo di commit presente e JWT della sessione attiva ancora valido. Superati
+anche bootstrap/setup/CSRF, autorizzazione/proxy, presenza/audit, riavvio e logout.
+Container, network e volume di prova rimossi dal cleanup. Log build/smoke/cleanup:
+`/private/tmp/lexo-auth-fourth-{build,smoke,cleanup}.log`.
+Config Compose validata dal parser Compose; YAML CI, JSON OpenAPI, sintassi Python
+e `git diff --check`: PASS. Il parser Ruby generico non accetta la sintassi flow
+del Compose preesistente; la validazione di riferimento è `docker compose config`.
+CI aggiornata per lo smoke del job, esecuzione GitHub NON_RUN.
+
+## Evidenze del terzo incremento — 0.3.0
 
 Ambiente: macOS arm64, Temurin21.0.12.1, Maven3.10.0, Docker Desktop4.94.0,
 Engine29.8.2, Compose5.5.1, PostgreSQL18.6 in container temporanei.
@@ -51,7 +95,7 @@ PARZIALE indica che solo una parte del criterio originale è presente/eseguita.
 
 | Criteri | Stato | Evidenza/limite |
 |---|---|---|
-| A01,A02 | PASS locale | Schema completo V1–V3, upgrade, bootstrap ripetibile e senza HTTP |
+| A01,A02 | PASS locale | Schema completo V1–V4, upgrade, bootstrap ripetibile e senza HTTP |
 | A03,A04,A05 | PARZIALE | Quattro ruoli, username case-insensitive/deleted, delete logica; matrice API completa da estendere |
 | A06,A07 | PASS locale | VIEWER negato su users; concorrenti disable, mai zero admin; ultimo admin demote negato |
 | A08,A09 | PARZIALE | Credenziali generiche, aggregati/backoff, lock concorrenti/istanze, quota persistita; restart reale durante attacco/multi-processo ancora da testare |
@@ -88,3 +132,11 @@ nuove API, chiave servizio obbligatoria, body ingest1MiB e chiavi JSON duplicate
 sync concorrente idempotente e mutazioni incrementali dopo start preservate.
 LexO-server risultava pulito all'inizio ed è ancora pulito alla verifica finale (`git status --porcelain`).
 Non è stata verificata l'integrazione complessiva e non si dichiara DONE secondo §12.5.
+
+## Aggiornamento del piano — 10 ottobre 2026
+
+Aggiunto il requisito di [storico RDF opzionale in SECURED](HISTORY_CONFIGURATION_PLAN.md):
+STANDALONE con storico attivo è una configurazione vietata. H01–H07: NOT_RUN,
+previsti per la futura implementazione e integrazione LexO-server/GraphDB.
+L'aggiornamento del piano modifica solo documentazione: il quarto incremento
+implementa la retention Auth, mentre il selettore storico LexO-server resta pianificato.

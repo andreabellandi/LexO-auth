@@ -1,27 +1,34 @@
-# Stato implementazione — incremento 0.3.0
+# Stato implementazione — incremento 0.4.0
 
 Data: 10 ottobre 2026. Richiesta utente: iniziare il backend; sviluppare solo LexO-auth,
 non modificare LexO-server. Repository nuovo in `/Users/andrea/NetBeansProjects/LexO-auth`.
 
 | Area | Stato | Consegna |
 |---|---|---|
-| Foundation | Implementata | Java21/Boot4.1.1, Maven, Flyway V1–V3, schema, configurazione validata, CLI admin, Docker/Compose/CI |
+| Foundation | Implementata | Java21/Boot4.1.1, Maven, Flyway V1–V4, schema, configurazione validata, CLI admin, Docker/Compose/CI |
 | Identità | Primo incremento funzionante | Argon2id configurabile, throttling persistente/backoff, HMAC di stato indipendente, setup monouso, JWT RS256, JWKS, refresh/replay, sessioni e revoche reali, CSRF |
 | Utenti | Implementata | Quattro ruoli, CRUD, delete logica, password reset, If-Match, serializzazione ultimo admin |
 | Autorizzazione | Funzionante | Catalogo upsert/deactivate e sync completa atomica con staging/timeout/revisioni; grant/revoke, match esatto, ruolo live, ALL, filter batch |
 | Sessioni amministrative | Implementate | Lista paginata, revoca una/all atomica e idempotente, diagnostica jti revocati con cursor |
 | Presenza | Implementata | Heartbeat per sid, online globale distinto, finestra90s |
 | Audit | Backend implementato | Ingest batch atomico/idempotente, canonico e sanificato; history propria/globale con cursor e READ live su tutte le root; eventi amministrativi atomici, before/after profili e rifiuti HTTP sanitizzati |
+| Retention | Implementata | Job configurabile e serializzato fra istanze; batch, log aggregati dopo commit, audit/sicurezza/ledger/sessioni/contatori; refresh conservati finché la sessione può essere usata |
 | Metriche | Implementate | Counter richiesti lato auth, gauge live sessioni/online, conteggio dopo commit e nessuna label identificativa |
 | OpenAPI | Implementata per API presenti | Documento3.1 statico e test di corrispondenza alle route |
 | Adattamento LexO-server | Non eseguito | Escluso dall'utente; working tree non modificato |
 | End-to-end con GraphDB | Non verificato | Richiede adattamento server e ambiente dedicato |
+| Storico RDF configurabile | Pianificato, non implementato | Requisito del 10 ottobre: SECURED con/senza storico; STANDALONE solo senza storico; [piano e criteri H01–H07](HISTORY_CONFIGURATION_PLAN.md) |
 
 ## Lavoro residuo per la v1
 
+- Applicare il nuovo [piano dello storico RDF opzionale](HISTORY_CONFIGURATION_PLAN.md)
+  alla futura integrazione e alla matrice di deploy/test. Il flag risiederà in
+  LexO-server, il cui adattamento resta fuori dal perimetro attualmente autorizzato.
 - Completare audit degli abusi intercettati prima della security chain (body limit,
   preflight e guasti precoci); estendere ulteriormente la matrice di sicurezza HTTP.
-- Job retention per audit/sicurezza/contatori, export/anonimizzazione, backup/restore verificati.
+- Export/anonimizzazione secondo policy privacy, backup/restore verificati.
+- Benchmark della retention su grandi volumi e crash/restart durante la pulizia;
+  le prove di concorrenza/rollback su PostgreSQL sono incluse nel quarto incremento.
 - Benchmark Argon2 e limiti sotto carico; eventuale denylist password offline.
 - Performance e resilienza, kill/restart durante refresh/ingest, rotazione RSA e restore.
 - Validatore OpenAPI completo/springdoc compatibile, formatter/lint, scanner dipendenze/SAST/segreti CI.
@@ -35,7 +42,7 @@ Non è richiesta una verifica PostgreSQL17.
 Le API non implementate non restituiscono successi simulati: sono negate dalla policy.
 Non ci sono TODO operativi usati come sostituti di controlli implementati o mock in produzione.
 
-## Consegna di questo incremento
+## Consegna del terzo incremento
 
 Precedenti commit: `8cc0ade` e `11cc91b`. Incremento0.3.0: nessuna nuova route REST;
 completate protezioni/metriche delle API già presenti, migrazione V3, nuova chiave di
@@ -45,6 +52,18 @@ Build multistage e Compose reale verificati; smoke HTTP/CLI ripetibile comprende
 startup senza account, bootstrap idempotente, CSRF/setup/login, JWKS, autorizzazione,
 proxy, presenza/audit, riavvio del processo e logout. CI aggiornata con lo stesso smoke,
 ma non ancora eseguita da GitHub. LexO-server non modificato.
+
+## Quarto incremento — 0.4.0
+
+Precedenti commit: `8cc0ade`, `11cc91b`, `a287625`. Nessuna nuova route REST.
+Job retention attivo per default con soglie validate, Flyway V4 per indici,
+configurazione JAR/Compose e gestione di refresh/logout/revoche concorrenti con la pulizia.
+**85 test superati** (23 unitari/contratto, 62 integrazione PostgreSQL18.6).
+Aggiunti 15 test (3 configurazione, 12 integrazione); verifiche e limiti
+in [TEST_REPORT.md](TEST_REPORT.md). Il piano dello storico opzionale è incluso,
+mentre il selettore LexO-server resta non implementato e fuori perimetro.
+Build Docker e smoke Compose con job schedulato reali: PASS; risorse di prova
+rimosse. La CI include lo smoke retention, ma non è stata eseguita da GitHub.
 
 **LexO-auth completo: NO. Adattamento LexO-server completo: NO (fuori perimetro).
 Integrazione end-to-end verificata: NO.** L'incremento è verificato nel solo backend

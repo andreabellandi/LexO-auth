@@ -14,6 +14,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import uuid
 
 
 def main():
@@ -22,6 +23,7 @@ def main():
     parser.add_argument("--override")
     parser.add_argument("--project", required=True)
     parser.add_argument("--base-url", required=True)
+    parser.add_argument("--retention", action="store_true", help="Verify scheduled retention on synthetic expired audit events")
     args = parser.parse_args()
     if not args.project.startswith("lexo-auth-") or not any(mark in args.project for mark in ("-test", "-smoke")):
         raise RuntimeError("Use a dedicated lexo-auth-* Compose test project")
@@ -121,6 +123,26 @@ def main():
     if not history["items"]:
         raise RuntimeError("Administrative audit missing")
     print("PASS presence, profile version and audit history", flush=True)
+    if args.retention:
+        expired, recent = str(uuid.uuid4()), str(uuid.uuid4())
+        sql = f"""INSERT INTO audit_events(event_id,payload_hash,occurred_at,received_at,event_type,result,source,request_id)
+                  VALUES ('{expired}',repeat('a',64),now()-interval '25 months',now()-interval '25 months','UPDATE','COMMITTED','LEXO_SERVER','retention-smoke'),
+                         ('{recent}',repeat('b',64),now(),now(),'UPDATE','COMMITTED','LEXO_SERVER','retention-smoke');"""
+        psql = ["exec", "-T", "postgres", "psql", "--username=" + environment["DB_USERNAME"],
+                "--dbname=" + environment["DB_NAME"], "-v", "ON_ERROR_STOP=1", "-At"]
+        command(psql, sql)
+        deadline = time.monotonic() + 85
+        while time.monotonic() < deadline:
+            counts = command(psql, f"SELECT count(*) FILTER (WHERE event_id='{expired}'),count(*) FILTER (WHERE event_id='{recent}') FROM audit_events;").strip()
+            if counts == "0|1":
+                break
+            time.sleep(1)
+        else:
+            raise RuntimeError("Scheduled retention did not remove only the expired event")
+        if "Retention committed" not in command(["logs", "--no-color", "lexo-auth"]):
+            raise RuntimeError("Retention commit summary missing")
+        internal("/api/v1/internal/tokens/introspect", token=token)
+        print("PASS scheduled retention, commit summary and active session preservation", flush=True)
     command(["restart", "lexo-auth"])
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:

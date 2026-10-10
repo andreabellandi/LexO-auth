@@ -45,6 +45,14 @@ omessi se manca anche uno solo degli URI owner attivi. Gli admin vedono i dettag
 sanificati. Le API non consentono update/delete degli audit, neppure agli admin.
 Il deploy v1 resta bloccato dai requisiti residui elencati nello stato implementazione.
 
+## Retention0.4.0
+
+La pulizia mantiene gli antenati refresh di sessioni ancora usabili, i contatori
+ancora nella finestra e i blocchi attivi; la rilevazione replay resta prioritaria.
+Access/challenge conservati almeno24 ore dopo scadenza. Job serializzato sul DB,
+rollback atomico e log con soli conteggi dopo commit. Soglie e limiti in
+[OPERATIONS.md](OPERATIONS.md); nessuna route di cancellazione audit pubblica.
+
 ## Incremento0.3.0
 
 Argon2id configurabile con minimo19MiB/2/1 validato all'avvio. Chiave HMAC di stato

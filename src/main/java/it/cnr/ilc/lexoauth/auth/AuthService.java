@@ -118,8 +118,12 @@ public class AuthService {
             }
             User user=users.get((UUID)lookup.getFirst().get("user_id"),true);
             UUID sid=(UUID)lookup.getFirst().get("session_id");
-            var session=db.queryForMap("SELECT * FROM sessions WHERE id=? FOR UPDATE",sid);
-            var refresh=db.queryForMap("SELECT * FROM refresh_tokens WHERE token_hash=? FOR UPDATE",Secrets.hash(raw));
+            var sessionRows=db.queryForList("SELECT * FROM sessions WHERE id=? FOR UPDATE",sid);
+            if(sessionRows.isEmpty()) return failure(401,"INVALID_TOKEN");
+            var refreshRows=db.queryForList("SELECT * FROM refresh_tokens WHERE token_hash=? FOR UPDATE",Secrets.hash(raw));
+            if(refreshRows.isEmpty()) return failure(401,"INVALID_TOKEN");
+            var session=sessionRows.getFirst();
+            var refresh=refreshRows.getFirst();
             if(refresh.get("used_at")!=null) {
                 revocations.session(sid,"refresh_reuse");
                 audit.security(user.id(),"TOKEN_REPLAY",null,null,requestId,"REFRESH_TOKEN_REUSE");
@@ -143,10 +147,13 @@ public class AuthService {
     public void logout(UUID sid,String requestId) {
         if(sid==null) return;
         tx.executeWithoutResult(status->{
-            UUID userId=db.queryForObject("SELECT user_id FROM sessions WHERE id=?",UUID.class,sid);
-            if(userId==null) return;
+            var userIds=db.queryForList("SELECT user_id FROM sessions WHERE id=?",UUID.class,sid);
+            if(userIds.isEmpty()) return;
+            UUID userId=userIds.getFirst();
             User user=users.get(userId,true);
-            boolean active=db.queryForObject("SELECT revoked_at IS NULL FROM sessions WHERE id=?",Boolean.class,sid);
+            var states=db.queryForList("SELECT revoked_at IS NULL FROM sessions WHERE id=? FOR UPDATE",Boolean.class,sid);
+            if(states.isEmpty()) return;
+            boolean active=states.getFirst();
             revocations.session(sid,"logout");
             if(active) audit.record(user,sid,"LOGOUT",user.id(),requestId,Map.of());
         });

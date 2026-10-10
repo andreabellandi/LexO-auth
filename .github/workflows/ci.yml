@@ -25,6 +25,7 @@ jobs:
           CORS_ALLOWED_ORIGINS=http://localhost:8081
           COOKIE_SECURE=false
           SECRETS_DIR=$task_dir/secrets
+          RETENTION_INTERVAL_MS=1000
           EOF
           cat > "$task_dir/override.yaml" <<EOF
           services:
@@ -34,7 +35,7 @@ jobs:
           compose=(docker compose --env-file "$task_dir/compose.env" -f compose.yaml -f "$task_dir/override.yaml" -p lexo-auth-ci-test)
           trap '"${compose[@]}" down --volumes' EXIT
           "${compose[@]}" up --no-build -d --wait --wait-timeout 60
-          python3 scripts/smoke-compose.py --env-file "$task_dir/compose.env" --override "$task_dir/override.yaml" --project lexo-auth-ci-test --base-url http://localhost:8081
+          python3 scripts/smoke-compose.py --env-file "$task_dir/compose.env" --override "$task_dir/override.yaml" --project lexo-auth-ci-test --base-url http://localhost:8081 --retention
       - uses: actions/upload-artifact@v4
         if: always()
         with:

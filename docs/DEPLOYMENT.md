@@ -53,3 +53,18 @@ generate in memoria/stdin. Controlla startup, CLI idempotente, setup/login/CSRF,
 introspection/authorization interne, isolamento proxy, presenza/profilo/audit, riavvio
 e logout. La CI include lo stesso smoke su database dedicato e provisioning dei
 file0600 all'UID10001; l'esecuzione remota della CI non è ancora avvenuta.
+
+## Incremento0.4.0
+
+Flyway V4 aggiunge indici per la retention su schemi nuovi ed esistenti. Compose
+inoltra tutte le variabili RETENTION_* descritte in [OPERATIONS.md](OPERATIONS.md).
+Il job è attivo per default: conservazione audit 24 mesi, sicurezza 90 giorni,
+access/challenge 24 ore dopo scadenza e sessioni/refresh 30 giorni dopo scadenza
+assoluta, con vincoli conservativi sulle catene refresh. La sospensione del job
+richiede RETENTION_ENABLED=false e riavvio. Questo flag non seleziona la modalità
+SECURED/STANDALONE o la registrazione dello storico nel futuro LexO-server.
+
+Lo smoke con `--retention` inserisce due eventi sintetici sul database sacrificabile,
+attende la pulizia del solo evento vecchio, controlla il riepilogo di commit e la
+validità della sessione attiva. La CI imposta RETENTION_INTERVAL_MS=1000 per questa
+prova; il default di deploy resta60000. La CI remota non è stata eseguita localmente.

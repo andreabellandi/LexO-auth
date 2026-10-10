@@ -57,7 +57,12 @@ public class SessionAdministration {
             if(candidates.isEmpty()) throw new ApiException(404,"SESSION_NOT_FOUND");
         } else candidates=db.queryForList("SELECT id FROM sessions WHERE user_id=? ORDER BY id",UUID.class,userId);
         for(UUID sid:candidates) {
-            boolean active=db.queryForObject("SELECT revoked_at IS NULL FROM sessions WHERE id=? FOR UPDATE",Boolean.class,sid);
+            var states=db.queryForList("SELECT revoked_at IS NULL FROM sessions WHERE id=? FOR UPDATE",Boolean.class,sid);
+            if(states.isEmpty()) {
+                if(request.sessionId()!=null) throw new ApiException(404,"SESSION_NOT_FOUND");
+                continue; // Retention may have removed an expired candidate after enumeration.
+            }
+            boolean active=states.getFirst();
             revocations.session(sid,reason);
             if(active) audit.record(actor.user(),actor.claims().sid(),"SESSION_REVOKED",userId,requestId,Map.of("revokedSessionId",sid.toString(),"reason",reason));
         }

@@ -2,7 +2,7 @@
 
 Backend indipendente Java 21 / Spring Boot 4.1.1, PostgreSQL 18 e Flyway.
 Implementazione avviata dalla specifica tecnica v1.1 del 9 ottobre 2026.
-Incremento 0.3.0: non modifica LexO-server e non costituisce la release v1 completa.
+Incremento 0.4.0: non modifica LexO-server e non costituisce la release v1 completa.
 
 Disponibili: bootstrap CLI senza account predefiniti, Argon2id, primo cambio password,
 JWT RS256/RSA 3072/JWKS, ledger dei token, refresh rotanti con rilevamento replay,
@@ -14,6 +14,8 @@ ingestione audit RDF idempotente/atomica e storico personale/globale con redazio
 Disponibili limiti persistenti per login/refresh/cambio password/amministrazione, backoff,
 parametri Argon2 configurabili, audit HTTP e metriche di identità. La chiave HMAC dello
 stato è indipendente dalla chiave servizio e deve essere persistente.
+Disponibile anche un job di retention configurabile per audit, eventi di sicurezza,
+ledger scaduti, sessioni e contatori inattivi, con conservazione delle catene refresh.
 Il servizio accetta gli eventi dal futuro connettore: non effettua operazioni RDF.
 
 ## Build e test
