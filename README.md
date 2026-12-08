@@ -7,6 +7,8 @@ user presence through REST APIs.
 Built with **Java 21**, **Spring Boot**, and **PostgreSQL 18**.
 LexO-server integration is a separate step.
 
+Maintained by [Andrea Bellandi](https://github.com/andreabellandi).
+
 ## Run locally
 
 With Docker and Docker Compose installed:
