@@ -1,5 +1,13 @@
 # Rapporto verifiche — 10 ottobre 2026, incremento0.14.0
 
+Aggiornamento del 9 dicembre 2026 per il catalogo esteso. `mvn clean verify`
+con Temurin 21 e PostgreSQL 18 via Testcontainers ha superato **392 test**,
+senza errori, fallimenti o skip (103 unitari, 289 di integrazione).
+Il nuovo test passa da staging e finalizzazione della migrazione V7, poi
+verifica via HTTP il filtro delle risorse e i grant ALL per testi, corpora
+e WordNet. I test di provisioning verificano l'installazione di tutte e sette
+le migrazioni e l'idempotenza del riavvio.
+
 Quattordicesimo incremento: `mvn clean verify` **391 test PASS**,0 errori,
 0 fallimenti e0 saltati:103 unitari/contratto,180 AuthIntegrationIT,
 71 UserAdministrationIT,7 DatabaseProvisioningIT,28 InstallationIT,

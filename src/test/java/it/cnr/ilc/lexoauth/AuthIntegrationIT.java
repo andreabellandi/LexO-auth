@@ -325,6 +325,28 @@ class AuthIntegrationIT {
                 .header("Authorization","Bearer "+bearer).contentType("application/json")
                 .content(json.writeValueAsString(Map.of("operation",operation,"resourceUris",uris))));
     }
+
+    @Test void catalogSyncAndGrantsSupportTextCorpusAndWordnet() throws Exception {
+        String text = "urn:lexo:test:text";
+        String corpus = "urn:lexo:test:corpus";
+        String wordnet = "urn:lexo:test:wordnet";
+        var id = UUID.randomUUID();
+        sync.start(id);
+        sync.batch(id, List.of(
+                new CatalogService.Root(text, CatalogService.Kind.TEXT, null),
+                new CatalogService.Root(corpus, CatalogService.Kind.CORPUS, null),
+                new CatalogService.Root(wordnet, CatalogService.Kind.WORDNET, null)));
+        sync.complete(id, "test");
+        var editor = create("catalog.editor", Role.EDITOR, List.of(text, corpus));
+        var login = ordinary("catalog.editor");
+        httpFilter(login.accessToken(), List.of(text, corpus, wordnet))
+                .andExpect(status().isOk()).andExpect(uriArray("allowedUris", List.of(text, corpus)));
+        httpAuthorization(login.accessToken(), "WRITE", List.of(text, corpus, wordnet))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.allowed").value(false));
+        users.grants(admin, editor.id(), List.of(wordnet), false, "test");
+        httpAuthorization(login.accessToken(), "WRITE", List.of(text, corpus, wordnet))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.allowed").value(true));
+    }
     private org.springframework.test.web.servlet.ResultActions httpFilter(String bearer,List<String> uris) throws Exception {
         return mvc.perform(post("/api/v1/internal/authorization/filter").header("X-LexO-Service-Key",Files.readString(TestKeys.SERVICE))
                 .header("Authorization","Bearer "+bearer).contentType("application/json")

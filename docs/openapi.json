@@ -2511,7 +2511,10 @@
             "type": "string",
             "enum": [
               "LEXICON",
-              "DICTIONARY"
+              "DICTIONARY",
+              "TEXT",
+              "CORPUS",
+              "WORDNET"
             ]
           },
           "label": {

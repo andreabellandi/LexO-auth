@@ -42,7 +42,7 @@ class DatabaseProvisioningIT {
                 .withPropertyValues(properties).withBean("migrations",Flyway.class,()->{
                     var flyway=Flyway.configure().dataSource(url(database),POSTGRES.getUsername(),POSTGRES.getPassword()).load();flyway.migrate();return flyway;
                 });
-        runner.run(context->{assertThat(context).hasNotFailed();assertThat(context.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("6");});
+        runner.run(context->{assertThat(context).hasNotFailed();assertThat(context.getBean(Flyway.class).info().current().getVersion().toString()).isEqualTo("7");});
         runner.run(context->{assertThat(context).hasNotFailed();assertThat(context.getBean(Flyway.class).migrate().migrationsExecuted).isZero();});
     }
     @Test void leastPrivilegeCreatedbRoleCreatesOwnedDatabaseThenNeedsNoCreatedb() throws Exception {
@@ -54,7 +54,7 @@ class DatabaseProvisioningIT {
             try(var sql=conn.createStatement()){sql.execute("ALTER ROLE "+user+" NOCREATEDB");}
         }
         provision(env);
-        assertThat(Flyway.configure().dataSource(url(database),user,password).load().migrate().migrationsExecuted).isEqualTo(6);
+        assertThat(Flyway.configure().dataSource(url(database),user,password).load().migrate().migrationsExecuted).isEqualTo(7);
     }
     @Test void missingDatabaseWithoutCreatedbFailsWithSanitizedError() throws Exception {
         String user=name(),database=name(),password=UUID.randomUUID().toString();role(user,password,false);
@@ -71,7 +71,7 @@ class DatabaseProvisioningIT {
             java.nio.file.Files.writeString(file,POSTGRES.getPassword()+"\n");
             var env=environment(database,user,password).withProperty("lexo.database.provisioning.username",POSTGRES.getUsername())
                     .withProperty("DB_CREATION_PASSWORD_FILE",file.toString());
-            provision(env);assertThat(Flyway.configure().dataSource(url(database),user,password).load().migrate().migrationsExecuted).isEqualTo(6);
+            provision(env);assertThat(Flyway.configure().dataSource(url(database),user,password).load().migrate().migrationsExecuted).isEqualTo(7);
         } finally {java.nio.file.Files.deleteIfExists(file);}
     }
     @Test void wrongRuntimePasswordDoesNotCreateDatabaseEvenWithValidBootstrapCredential() throws Exception {
@@ -88,11 +88,11 @@ class DatabaseProvisioningIT {
             var first=executor.submit(start);var second=executor.submit(start);
             assertThat(first.get(20,TimeUnit.SECONDS)).isTrue();assertThat(second.get(20,TimeUnit.SECONDS)).isTrue();
         }
-        assertThat(Flyway.configure().dataSource(url(database),POSTGRES.getUsername(),POSTGRES.getPassword()).load().migrate().migrationsExecuted).isEqualTo(6);
+        assertThat(Flyway.configure().dataSource(url(database),POSTGRES.getUsername(),POSTGRES.getPassword()).load().migrate().migrationsExecuted).isEqualTo(7);
     }
     @Test void hikariJdbcUrlOverrideDefinesActualDatabase() {
         String database=name();var env=environment("unused_missing",POSTGRES.getUsername(),POSTGRES.getPassword())
                 .withProperty("spring.datasource.hikari.jdbc-url",url(database));provision(env);
-        assertThat(Flyway.configure().dataSource(url(database),POSTGRES.getUsername(),POSTGRES.getPassword()).load().migrate().migrationsExecuted).isEqualTo(6);
+        assertThat(Flyway.configure().dataSource(url(database),POSTGRES.getUsername(),POSTGRES.getPassword()).load().migrate().migrationsExecuted).isEqualTo(7);
     }
 }

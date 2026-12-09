@@ -91,6 +91,9 @@ sono omessi. Eventi amministrativi senza owner RDF mostrano ai normali solo meta
 Lista revoked: since RFC3339, limit default100/max1000 e cursor; omette JWT scaduti.
 
 Sync: body start/complete {"syncId":"UUID"}, batch {"syncId":"UUID","resources":[...]}.
+Il catalogo e lo staging accettano i tipi `LEXICON`, `DICTIONARY`, `TEXT`,
+`CORPUS` e `WORDNET`. Assegnazioni e autorizzazione usano l'IRI esatta
+indipendentemente dal tipo.
 Complete è idempotente; un run ABORTED non può essere riaperto. Timeout default3600s.
 La finalizzazione conserva le mutazioni incrementali avvenute dopo start.
 

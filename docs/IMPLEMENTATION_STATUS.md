@@ -1,11 +1,18 @@
 # Stato implementazione — incremento 0.14.0
 
+Aggiornamento del 9 dicembre 2026 per l'integrazione con LexO-server. Il catalogo
+e lo staging accettano anche `TEXT`, `CORPUS` e `WORDNET`. Flyway V7 estende
+i vincoli sui tipi mantenendo righe e assegnazioni esistenti. Assegnazioni,
+revoche e catalogo continuano a identificare la risorsa tramite IRI esatta.
+Il contratto HTTP e OpenAPI sono aggiornati. La matrice dei ruoli resta
+invariata.
+
 Data: 10 ottobre 2026. Richiesta utente: iniziare il backend; sviluppare solo LexO-auth,
 non modificare LexO-server. Repository nuovo in `/Users/andrea/NetBeansProjects/LexO-auth`.
 
 | Area | Stato | Consegna |
 |---|---|---|
-| Foundation | Implementata | Java21/Boot4.1.1, Maven, Flyway V1–V6, creazione DB locale, installazione web/API monouso, schema, configurazione DB validata prima di pool/migrazioni, CLI admin, Docker/Compose/CI |
+| Foundation | Implementata | Java21/Boot4.1.1, Maven, Flyway V1–V7, creazione DB locale, installazione web/API monouso, schema, configurazione DB validata prima di pool/migrazioni, CLI admin, Docker/Compose/CI |
 | Identità | Funzionante | Argon2id configurabile, throttling persistente/backoff, HMAC di stato indipendente, setup monouso, JWT RS256, JWKS, refresh/replay, sessioni e revoche reali, CSRF; rifiuti claim/header JWT verificati via HTTP |
 | Utenti | Implementata e verificata via HTTP | Quattro ruoli, CRUD/ETag, filtri username/ruolo/stato e paginazione coerente, validazione uniforme, delete logica/idempotente, password reset, If-Match concorrente, serializzazione ultimo admin |
 | Autorizzazione | Verificata lato Auth | Catalogo upsert/deactivate e sync completa atomica con staging/timeout/revisioni; matrice4 ruoli/5 operazioni, grant/revoke, match esatto, ruolo live, ALL, filter batch |

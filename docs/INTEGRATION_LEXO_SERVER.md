@@ -1,6 +1,9 @@
-# Contratto per futura integrazione
+# Contratto di integrazione con LexO-server
 
-LexO-server non è stato modificato. Nessuna protezione delle sue API RDF è stata attivata.
+La migrazione Flyway V7 aggiunge i tipi `TEXT`, `CORPUS` e `WORDNET` alle
+risorse assegnabili. Il contratto usa sempre l'IRI esatta, anche per i tipi
+`LEXICON` e `DICTIONARY`. Configurazione e perimetro delle route protette
+sono documentati in `docs/authentication.md` del repository LexO-server.
 
 Requisito aggiuntivo del 10 ottobre 2026: in SECURED lo storico RDF sarà
 configurabile; in STANDALONE dovrà essere disattivo. Le combinazioni, il flag

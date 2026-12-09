@@ -9,7 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class CatalogService {
-    public enum Kind { LEXICON, DICTIONARY }
+    public enum Kind { LEXICON, DICTIONARY, TEXT, CORPUS, WORDNET }
     public record Root(String uri,Kind kind,String label) {}
     private final JdbcTemplate db;
     private final LocalAudit audit;
